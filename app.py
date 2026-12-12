@@ -8511,6 +8511,43 @@ def planner_task_delete(plan_id, task_id):
 # DAILY BRIEF
 # =====================================================
 
+def _brief_shift_sort_key(staff):
+    shift = (staff.shift_time or '').strip()
+    match = re.fullmatch(
+        r'\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*[-–—]\s*'
+        r'(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*',
+        shift, re.IGNORECASE,
+    )
+    if not match:
+        return (1, 0, 0)
+
+    start_hour, start_minute, start_period, end_hour, end_minute, end_period = match.groups()
+    start_hour, start_minute = int(start_hour), int(start_minute or 0)
+    end_hour, end_minute = int(end_hour), int(end_minute or 0)
+
+    def minutes(hour, minute, period):
+        if minute > 59 or (period and not 1 <= hour <= 12) or (not period and hour > 23):
+            return None
+        if period:
+            hour = hour % 12 + (12 if period.lower() == 'pm' else 0)
+        return hour * 60 + minute
+
+    start = minutes(start_hour, start_minute, start_period or end_period)
+    end = minutes(end_hour, end_minute, end_period or start_period)
+    if start is None or end is None:
+        return (1, 0, 0)
+    if not start_period and end_period and start > end:
+        start = (start - 12 * 60) % (24 * 60)
+    if end < start:
+        end += 24 * 60
+    return (0, start, end)
+
+
+def _brief_staff_sort_key(staff):
+    role = (staff.role or '').strip().casefold()
+    return (not bool(role), role, *_brief_shift_sort_key(staff))
+
+
 @app.route('/brief/')
 def brief_dashboard():
     if not (session.get('role') == 'admin' or authorized('view_daily_brief')):
@@ -8563,7 +8600,7 @@ def brief_day(brief_id):
     can_manage = session.get('role') == 'admin' or authorized('manage_daily_brief')
     managers = User.query.filter(User.active == True, User.role.in_(['admin', 'staff']))\
         .order_by(User.first_name, User.last_name).all()
-    staff_on_shift = [s for s in brief.staff_entries if not s.is_backup]
+    staff_on_shift = sorted((s for s in brief.staff_entries if not s.is_backup), key=_brief_staff_sort_key)
     staff_backup   = [s for s in brief.staff_entries if s.is_backup]
     return render_template('brief_day.html', brief=brief,
                            staff_on_shift=staff_on_shift, staff_backup=staff_backup,
@@ -8677,7 +8714,7 @@ def brief_pdf(brief_id):
         if u:
             gen_by = f'{u.first_name} {u.last_name}'
 
-    staff_on_shift = [s for s in brief.staff_entries if not s.is_backup]
+    staff_on_shift = sorted((s for s in brief.staff_entries if not s.is_backup), key=_brief_staff_sort_key)
     staff_backup   = [s for s in brief.staff_entries if s.is_backup]
 
     def esc(s):
