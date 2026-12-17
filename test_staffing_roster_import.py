@@ -1,9 +1,21 @@
 import unittest
 
-from app import _parse_staffing_role_wage_csv
+from app import _parse_roster_csv, _parse_staffing_role_wage_csv
 
 
 class StaffingRosterImportTests(unittest.TestCase):
+    def test_day_roster_split_names_and_shift(self):
+        csv_bytes = (
+            'First Name,Last Name,Position,Shift\n'
+            'Alex,Smith,Server,5:00 PM - 11:00 PM\n'
+            'Jamie,Lee,Bartender,4:00 PM - 12:00 AM\n'
+        ).encode('utf-8')
+
+        parsed = _parse_roster_csv(csv_bytes)
+        self.assertEqual(parsed['Server'][0]['name'], 'Alex Smith')
+        self.assertEqual(parsed['Server'][0]['shift'], '5:00 PM - 11:00 PM')
+        self.assertEqual(parsed['Bartender'][0]['name'], 'Jamie Lee')
+
     def test_split_names_repeated_rates_and_active_dates(self):
         csv_bytes = (
             '"First Name","Last Name","Level 3 - Job","Earning Amount","Earning Rate","End Date","Position"\n'

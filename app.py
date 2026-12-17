@@ -5999,15 +5999,12 @@ def staffing_create():
     plan.applied_rules_snapshot = json.dumps(result['applied_rules'])
     for role_name, count in result['recommendations'].items():
         role = StaffingRole.query.filter_by(display_name=role_name).first()
-        role_roster = StaffingRosterEntry.query.filter_by(role_name=role_name, is_active=True).order_by(StaffingRosterEntry.employee_name).all()
         for index in range(max(0, count)):
-            roster_entry = role_roster[index] if index < len(role_roster) else None
             db.session.add(EventStaffPosition(
                 plan_id=plan.id, role_id=role.id if role else None, role_name=role_name,
-                employee_id=roster_entry.employee_id if roster_entry else None,
-                employee_name=roster_entry.employee_name if roster_entry else None,
-                hourly_wage=(roster_entry.hourly_wage if roster_entry
-                             else role.default_hourly_wage if role else _safe_float(_staffing_setting('staffing_default_hourly_wage', 18), 18)),
+                employee_id=None,
+                employee_name=None,
+                hourly_wage=(role.default_hourly_wage if role else _safe_float(_staffing_setting('staffing_default_hourly_wage', 18), 18)),
                 arrival_time=plan.start_time, departure_time=plan.end_time,
                 status='draft', sort_order=index,
             ))
@@ -6024,7 +6021,6 @@ def staffing_plan_detail(plan_id):
         flash('Access denied.', 'danger')
         return redirect(url_for('home'))
     plan = EventStaffPlan.query.get_or_404(plan_id)
-    roster_entries = StaffingRosterEntry.query.filter_by(is_active=True).order_by(StaffingRosterEntry.employee_name).all()
     roster_choices = []
     seen_roster_names = set()
     for position in plan.positions:
@@ -6033,23 +6029,12 @@ def staffing_plan_detail(plan_id):
             key = name.casefold()
             if key not in seen_roster_names:
                 seen_roster_names.add(key)
-                payroll_entry = next((entry for entry in roster_entries if entry.normalized_name == re.sub(r'[^a-z0-9]+', '', key)), None)
                 roster_choices.append({
-                    'id': payroll_entry.id if payroll_entry else 0,
+                    'id': 0,
                     'employee_name': name,
-                    'role_name': position.role_name or (payroll_entry.role_name if payroll_entry else ''),
-                    'hourly_wage': payroll_entry.hourly_wage if payroll_entry else (position.hourly_wage or 0),
+                    'role_name': position.role_name or '',
+                    'hourly_wage': position.hourly_wage or 0,
                 })
-    for entry in roster_entries:
-        key = entry.normalized_name
-        if key not in seen_roster_names:
-            seen_roster_names.add(key)
-            roster_choices.append({
-                'id': entry.id,
-                'employee_name': entry.employee_name,
-                'role_name': entry.role_name,
-                'hourly_wage': entry.hourly_wage,
-            })
     roster_choices.sort(key=lambda item: item['employee_name'].casefold())
     roles = StaffingRole.query.filter_by(is_active=True).order_by(StaffingRole.sort_order).all()
     event_types = StaffingEventType.query.filter_by(is_active=True).order_by(StaffingEventType.sort_order).all()
@@ -6103,11 +6088,6 @@ def staffing_roster_upload(plan_id):
             role.display_name.strip().casefold(): role
             for role in StaffingRole.query.filter_by(is_active=True).all()
         }
-        payroll_roster = {
-            entry.normalized_name: entry
-            for entry in StaffingRosterEntry.query.filter_by(is_active=True).all()
-        }
-
         start_order = len(plan.positions) if request.form.get('roster_action') != 'replace' else 0
         imported = 0
         for offset, roster_row in enumerate(roster_rows):
@@ -6116,9 +6096,6 @@ def staffing_roster_upload(plan_id):
             if not role_name or not employee_name:
                 continue
 
-            normalized_name = re.sub(r'[^a-z0-9]+', '', employee_name.casefold())
-            payroll_entry = payroll_roster.get(normalized_name)
-            employee = None
             role = role_by_name.get(role_name.casefold())
             arrival, departure = _split_roster_shift(roster_row.get('shift', ''))
 
@@ -6132,11 +6109,10 @@ def staffing_roster_upload(plan_id):
                 existing.status = 'confirmed'
                 existing.employee_id = None
                 existing.employee_name = employee_name
-                existing.hourly_wage = (payroll_entry.hourly_wage if payroll_entry
-                                        else existing.hourly_wage or (role.default_hourly_wage if role else 0))
+                existing.hourly_wage = (existing.hourly_wage
+                                        or (role.default_hourly_wage if role else 0))
             else:
-                hourly_wage = (payroll_entry.hourly_wage if payroll_entry
-                               else role.default_hourly_wage if role
+                hourly_wage = (role.default_hourly_wage if role
                                else _safe_float(_staffing_setting('staffing_default_hourly_wage', 18), 18))
                 db.session.add(EventStaffPosition(
                     plan_id=plan.id,
@@ -6206,19 +6182,10 @@ def staffing_save(plan_id):
             if not role_name:
                 continue
             employee_value = request.form.get(f'position_employee_{index}', '').strip()
-            roster_entry_id = _safe_int(employee_value, 0) or None
             role = StaffingRole.query.filter_by(display_name=role_name).first()
-            selected_roster_entry = StaffingRosterEntry.query.get(roster_entry_id) if roster_entry_id else None
-            payroll_entry = None
-            if not selected_roster_entry:
-                normalized_employee = re.sub(r'[^a-z0-9]+', '', employee_name.casefold())
-                payroll_entry = StaffingRosterEntry.query.filter_by(normalized_name=normalized_employee, is_active=True).first()
-            hourly_wage = (selected_roster_entry.hourly_wage if selected_roster_entry
-                            else payroll_entry.hourly_wage if payroll_entry
-                            else _safe_float(request.form.get(f'position_wage_{index}'), 0)
+            hourly_wage = (_safe_float(request.form.get(f'position_wage_{index}'), 0)
                             or (role.default_hourly_wage if role else 0))
             employee_name = (employee_value if employee_value and not employee_value.isdigit()
-                             else selected_roster_entry.employee_name if selected_roster_entry
                              else request.form.get(f'position_employee_name_{index}', '').strip())
             db.session.add(EventStaffPosition(
                 plan_id=plan.id, role_id=role.id if role else None,
@@ -6263,18 +6230,14 @@ def staffing_recalculate(plan_id):
         role = StaffingRole.query.filter_by(display_name=role_name).first()
         role_key = role_name.casefold()
         current = current_assignments.get(role_key, [])
-        role_roster = StaffingRosterEntry.query.filter_by(role_name=role_name, is_active=True).order_by(StaffingRosterEntry.employee_name).all()
         for index in range(max(0, count)):
             current_position = current[index] if index < len(current) else None
-            roster_entry = role_roster[index] if index < len(role_roster) else None
-            employee_name = (current_position.employee_name if current_position
-                              else roster_entry.employee_name if roster_entry else None)
+            employee_name = current_position.employee_name if current_position else None
             hourly_wage = (current_position.hourly_wage if current_position
-                           else roster_entry.hourly_wage if roster_entry
                            else role.default_hourly_wage if role else 18)
             db.session.add(EventStaffPosition(plan_id=plan.id, role_id=role.id if role else None,
                 role_name=role_name,
-                employee_id=roster_entry.employee_id if roster_entry and employee_name == roster_entry.employee_name else None,
+                employee_id=None,
                 employee_name=employee_name,
                 hourly_wage=hourly_wage,
                 arrival_time=(current_position.arrival_time if current_position else plan.start_time),
@@ -6837,9 +6800,7 @@ def staffing_pdf(plan_id):
 # =====================================================
 
 def _parse_roster_csv(csv_bytes):
-    """Parse a CSV roster export. Returns {position: [{name, location, shift}]}.
-    Accepts any CSV that has columns containing 'name' and 'position' (case-insensitive).
-    Optional columns: shift/time, location."""
+    """Parse a working-day CSV roster. Returns {position: [{name, location, shift}]}."""
     import csv as _csv
     from io import StringIO
 
@@ -6856,10 +6817,21 @@ def _parse_roster_csv(csv_bytes):
                     return row.get(next((k for k in row if k.lower().strip() == h), ''), '').strip()
         return ''
 
+    def _exact_col(row, *names):
+        for name in names:
+            for original in (reader.fieldnames or []):
+                if original.lower().strip() == name:
+                    return (row.get(original) or '').strip()
+        return ''
+
     employees = {}
     for row in reader:
-        name     = _col(row, 'name', 'employee')
-        position = _col(row, 'position', 'role', 'job', 'title')
+        first_name = _col(row, 'first name', 'firstname', 'given name')
+        last_name = _col(row, 'last name', 'lastname', 'surname', 'family name')
+        name = _exact_col(row, 'employee name', 'full name', 'worker name', 'staff name', 'employee', 'name')
+        if not name:
+            name = ' '.join(part for part in (first_name, last_name) if part)
+        position = _col(row, 'position', 'role', 'job title', 'job', 'title', 'level 3')
         shift    = _col(row, 'shift', 'time', 'schedule', 'hours')
         location = _col(row, 'location', 'venue', 'site')
 
