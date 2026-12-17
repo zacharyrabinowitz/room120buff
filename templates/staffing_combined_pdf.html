@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #17130f; font-size: 9pt; }
+  .page { page-break-after: always; padding: 22px 24px; }
+  .page:last-child { page-break-after: auto; }
+  .title { font-size: 18pt; font-weight: bold; border-bottom: 2px solid #a67c37; padding-bottom: 6px; }
+  .sub { color: #666; margin: 6px 0 16px; }
+  h2 { font-size: 12pt; margin: 14px 0 6px; background: #24170d; color: #fff; padding: 7px 9px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+  th { background: #f1eee8; border: 1px solid #bbb5aa; padding: 5px; text-align: left; }
+  td { border: 1px solid #ddd7cc; padding: 5px; vertical-align: top; }
+  .metrics td { text-align: center; font-size: 8pt; }
+  .warning { border: 1px solid #b7791f; background: #fff7df; padding: 8px; margin: 8px 0; }
+  .ok { border: 1px solid #4f7f55; background: #edf7ef; padding: 8px; margin: 8px 0; }
+  .small { color: #666; font-size: 8pt; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="title">Room 120 — Complete Event Package</div>
+  <div class="sub">{{ plan.name }} | {{ plan.event_date.strftime('%B %d, %Y') }} | {{ plan.event_type }}</div>
+
+  <h2>Event Staffing Summary</h2>
+  <table class="metrics"><tr>
+    <td><strong>Employees</strong><br>{{ totals.employee_count }}</td>
+    <td><strong>Labor Hours</strong><br>{{ '{:.1f}'.format(totals.regular_hours + totals.overtime_hours) }}</td>
+    <td><strong>Labor Cost</strong><br>${{ '{:,.2f}'.format(totals.labor_cost) }}</td>
+    <td><strong>Labor %</strong><br>{{ totals.labor_percent }}%</td>
+    <td><strong>Revenue</strong><br>${{ '{:,.2f}'.format(plan.expected_revenue or 0) }}</td>
+  </tr></table>
+
+  {% if staffing_shortfall.has_shortages %}
+  <div class="warning"><strong>Staffing Shortfalls</strong><br>{% for item in staffing_shortfall.shortages %}{{ item.role }}: needs {{ item.gap }} more ({{ item.assigned }} assigned, {{ item.recommended }} recommended){% if not loop.last %}; {% endif %}{% endfor %}</div>
+  {% else %}
+  <div class="ok"><strong>No staffing shortages detected.</strong></div>
+  {% endif %}
+
+  <table><thead><tr><th>Role</th><th>Employee</th><th>Arrival</th><th>Departure</th><th>Responsibilities</th><th>Status</th></tr></thead><tbody>
+  {% for position in plan.positions|sort(attribute='sort_order') %}
+  <tr><td>{{ position.role_name }}</td><td>{{ position.employee_name or 'Unassigned' }}</td><td>{{ position.arrival_time or '' }}</td><td>{{ position.departure_time or '' }}</td><td>{{ position.responsibilities or '' }}</td><td>{{ position.status or 'draft' }}</td></tr>
+  {% else %}<tr><td colspan="6">No staffing positions listed.</td></tr>{% endfor %}
+  </tbody></table>
+  <div class="small">Generated {{ generated.strftime('%B %d, %Y at %I:%M %p') }}.</div>
+</div>
+
+<div class="page">
+  <div class="title">Daily Brief</div>
+  <div class="sub">{{ plan.event_date.strftime('%A, %B %d, %Y') }}</div>
+  <h2>Staff On Shift</h2>
+  <table><thead><tr><th>Name</th><th>Role / Position</th><th>Shift</th><th>Notes</th></tr></thead><tbody>
+  {% for staff in brief_staff %}<tr><td>{{ staff.name }}</td><td>{{ staff.role or '' }}</td><td>{{ staff.shift_time or '' }}</td><td>{{ staff.notes or '' }}</td></tr>{% else %}<tr><td colspan="4">No staff on shift.</td></tr>{% endfor %}
+  </tbody></table>
+  {% if brief and brief.general_notes %}<h2>General Notes</h2><div>{{ brief.general_notes }}</div>{% endif %}
+</div>
+
+{% if shift_plan %}
+<div class="page">
+  <div class="title">Shift Planner</div>
+  <div class="sub">{{ shift_plan.event_name or plan.name }} | {{ plan.event_date.strftime('%B %d, %Y') }}</div>
+  {% if shift_plan.bar and shift_plan.bar.sections %}
+  <h2>Bar Assignments</h2>
+  <table><thead><tr>{% for section in shift_plan.bar.sections %}<th>{{ section.name }}</th>{% endfor %}</tr></thead><tbody><tr>{% for section in shift_plan.bar.sections %}<td>{{ section.bartenders|join(', ') if section.bartenders else '' }}</td>{% endfor %}</tr></tbody></table>
+  {% endif %}
+  {% if shift_plan.server_sections %}<h2>Server Sections</h2><table><thead><tr><th>Section</th><th>Servers</th></tr></thead><tbody>{% for section in shift_plan.server_sections %}<tr><td>{{ section.name }}</td><td>{{ section.servers|join(', ') if section.servers else '' }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+  {% if shift_plan.cook_sections %}<h2>Cook Stations</h2><table><thead><tr><th>Station</th><th>Cooks</th></tr></thead><tbody>{% for section in shift_plan.cook_sections %}<tr><td>{{ section.name }}</td><td>{{ section.cooks|join(', ') if section.cooks else '' }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+  {% if shift_plan.runner_sections %}<h2>Runner Sections</h2><table><thead><tr><th>Section</th><th>Runners</th></tr></thead><tbody>{% for section in shift_plan.runner_sections %}<tr><td>{{ section.name }}</td><td>{{ section.runners|join(', ') if section.runners else '' }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+  {% if shift_plan.room120_bartender_sections %}<h2>Room 120 Bartenders</h2><table><thead><tr>{% for section in shift_plan.room120_bartender_sections %}<th>{{ section.name }}</th>{% endfor %}</tr></thead><tbody><tr>{% for section in shift_plan.room120_bartender_sections %}<td>{{ section.room120_bartenders|join(', ') if section.room120_bartenders else '' }}</td>{% endfor %}</tr></tbody></table>{% endif %}
+</div>
+{% endif %}
+</body>
+</html>

@@ -5800,6 +5800,41 @@ def _calculate_event_staffing(plan):
     return {'recommendations': recommendations, 'applied_rules': applied}
 
 
+def _staffing_shortages(plan):
+    """Compare recommended role counts with the positions currently assigned."""
+    result = _calculate_event_staffing(plan)
+    assigned = {}
+    for position in plan.positions:
+        if position.status == 'cancelled':
+            continue
+        role_name = (position.role_name or '').strip()
+        if not role_name:
+            continue
+        key = role_name.casefold()
+        assigned[key] = assigned.get(key, 0) + 1
+
+    shortages = []
+    excess = []
+    for role_name, recommended in result['recommendations'].items():
+        count = assigned.get(role_name.casefold(), 0)
+        recommended_count = int(recommended or 0)
+        if recommended_count > count:
+            shortages.append({'role': role_name, 'recommended': recommended_count,
+                              'assigned': count, 'gap': recommended_count - count})
+        elif recommended_count == 0 and count > 0:
+            excess.append({'role': role_name, 'recommended': 0, 'assigned': count,
+                           'gap': count})
+    shortages.sort(key=lambda item: item['role'].casefold())
+    excess.sort(key=lambda item: item['role'].casefold())
+    return {
+        'recommendations': result['recommendations'],
+        'applied_rules': result['applied_rules'],
+        'shortages': shortages,
+        'excess': excess,
+        'has_shortages': bool(shortages),
+    }
+
+
 def _staffing_labor_totals(plan):
     regular_hours = 0.0
     overtime_hours = 0.0
@@ -5971,8 +6006,9 @@ def staffing_plan_detail(plan_id):
     roles = StaffingRole.query.filter_by(is_active=True).order_by(StaffingRole.sort_order).all()
     event_types = StaffingEventType.query.filter_by(is_active=True).order_by(StaffingEventType.sort_order).all()
     totals = _staffing_labor_totals(plan)
+    staffing_shortfall = _staffing_shortages(plan)
     return render_template('staffing_plan.html', plan=plan, employees=employees, roles=roles,
-                           event_types=event_types, totals=totals,
+                           event_types=event_types, totals=totals, staffing_shortfall=staffing_shortfall,
                            can_edit=_staffing_access('edit_event_staffing'),
                            can_assign=_staffing_access('assign_event_staffing'),
                            can_view_costs=_staffing_access('view_event_labor_costs'),
@@ -6038,11 +6074,10 @@ def staffing_roster_upload(plan_id):
             role = role_by_name.get(role_name.casefold())
             arrival, departure = _split_roster_shift(roster_row.get('shift', ''))
 
-            existing = None
-            if not employee and employee_name:
-                existing = next((position for position in plan.positions
-                                 if (position.employee_name or '').strip().casefold() == employee_name.casefold()
-                                 and (position.role_name or '').strip().casefold() == role_name.casefold()), None)
+            existing = next((position for position in plan.positions
+                             if (employee and position.employee_id == employee.id)
+                             or (((position.employee_name or '').strip().casefold() == employee_name.casefold())
+                                 and ((position.role_name or '').strip().casefold() == role_name.casefold()))), None)
             if existing:
                 existing.role_name = role_name
                 existing.arrival_time = arrival or existing.arrival_time
@@ -6068,6 +6103,7 @@ def staffing_roster_upload(plan_id):
 
         plan.revision_number += 1
         _staffing_create_revision(plan, f'Roster uploaded: {imported} staff entries imported')
+        _sync_staffing_integrations(plan)
         db.session.commit()
         log_audit('event_staffing', 'Imported staffing roster', f'{plan.name}: {imported} entries')
         flash(f'Roster imported: {imported} staffing entries processed.', 'success')
@@ -6140,6 +6176,7 @@ def staffing_save(plan_id):
             ))
     plan.revision_number += 1
     _staffing_create_revision(plan, 'Plan fields or assignments revised')
+    _sync_staffing_integrations(plan)
     db.session.commit()
     log_audit('event_staffing', 'Updated staffing plan', f'{plan.name} revision {plan.revision_number}')
     flash('Staffing plan saved.', 'success')
@@ -6168,6 +6205,7 @@ def staffing_recalculate(plan_id):
                 status='draft', sort_order=index))
     plan.revision_number += 1
     _staffing_create_revision(plan, 'Recommendations recalculated')
+    _sync_staffing_integrations(plan)
     db.session.commit()
     log_audit('event_staffing', 'Recalculated staffing plan', plan.name)
     flash('Staffing recommendations recalculated.', 'success')
@@ -6334,6 +6372,29 @@ def staffing_save_role():
     return redirect(url_for('staffing_settings'))
 
 
+@app.route('/staffing/settings/save-event-type', methods=['POST'])
+def staffing_save_event_type():
+    if not _staffing_access('manage_staffing_settings'): return redirect(url_for('staffing_settings'))
+    event_type_id = _safe_int(request.form.get('event_type_id'), 0)
+    event_type = StaffingEventType.query.get(event_type_id) if event_type_id else StaffingEventType()
+    if not event_type_id:
+        db.session.add(event_type)
+    event_type.name = request.form.get('name', '').strip()
+    event_type.sort_order = _safe_int(request.form.get('sort_order'), 0)
+    event_type.is_active = request.form.get('is_active') != '0'
+    if not event_type.name:
+        flash('Event type name is required.', 'danger')
+        return redirect(url_for('staffing_settings'))
+    try:
+        db.session.commit()
+        log_audit('event_staffing', 'Saved staffing event type', event_type.name)
+        flash('Staffing event type saved.', 'success')
+    except Exception:
+        db.session.rollback()
+        flash('An event type with that name already exists.', 'danger')
+    return redirect(url_for('staffing_settings'))
+
+
 @app.route('/staffing/settings/save-rule', methods=['POST'])
 def staffing_save_rule():
     if not _staffing_access('manage_staffing_settings'): return redirect(url_for('staffing_settings'))
@@ -6454,6 +6515,67 @@ def staffing_csv(plan_id):
     response.headers['Content-Disposition'] = f'attachment; filename="staffing-plan-{plan.id}.csv"'
     log_audit('event_staffing', 'Exported staffing CSV', plan.name)
     return response
+
+
+@app.route('/staffing/<int:plan_id>/sync-integrations', methods=['POST'])
+def staffing_sync_integrations(plan_id):
+    if not _staffing_access('edit_event_staffing','assign_event_staffing'):
+        flash('Access denied.', 'danger')
+        return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+    plan = EventStaffPlan.query.get_or_404(plan_id)
+    try:
+        result = _sync_staffing_integrations(plan)
+        plan.revision_number += 1
+        _staffing_create_revision(plan, 'Synced staffing assignments to Daily Brief and Shift Planner')
+        db.session.commit()
+        log_audit('event_staffing', 'Synced staffing reports', f'{plan.name}: {result["shift_history_file"]}')
+        flash('Staffing assignments synced to the Daily Brief and Shift Planner.', 'success')
+    except Exception as exc:
+        db.session.rollback()
+        logger.error(f'Staffing integration sync failed: {exc}')
+        flash(f'Unable to sync reports: {exc}', 'danger')
+    return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+
+
+@app.route('/staffing/<int:plan_id>/combined-pdf')
+def staffing_combined_pdf(plan_id):
+    if not _staffing_access('view_event_staffing'):
+        return redirect(url_for('staffing_dashboard'))
+    plan = EventStaffPlan.query.get_or_404(plan_id)
+    totals = _staffing_labor_totals(plan)
+    staffing_shortfall = _staffing_shortages(plan)
+
+    brief = DailyBrief.query.filter_by(brief_date=plan.event_date).first()
+    brief_staff = []
+    if brief:
+        brief_staff = sorted((s for s in brief.staff_entries if not s.is_backup), key=_brief_staff_sort_key)
+
+    shift_plan = None
+    if session.get('shift_plan'):
+        candidate = session.get('shift_plan')
+        if _shift_plan_date(candidate.get('date')) == plan.event_date:
+            shift_plan = candidate
+    if shift_plan is None:
+        for entry in _load_shift_history():
+            if _shift_plan_date(entry.get('date')) == plan.event_date:
+                safe_name = os.path.basename(entry['filename'])
+                path = os.path.join(SHIFT_HISTORY_DIR, safe_name)
+                if os.path.isfile(path):
+                    with open(path, encoding='utf-8') as history_file:
+                        shift_plan = json.load(history_file).get('plan', {})
+                break
+
+    html = render_template('staffing_combined_pdf.html', plan=plan, totals=totals,
+                           staffing_shortfall=staffing_shortfall, brief=brief,
+                           brief_staff=brief_staff, shift_plan=shift_plan,
+                           generated=datetime.utcnow())
+    buf = BytesIO()
+    pisa.CreatePDF(html.encode('utf-8'), dest=buf, encoding='utf-8')
+    buf.seek(0)
+    log_audit('event_staffing', 'Exported combined staffing PDF', plan.name)
+    safe_name = re.sub(r'[^\w]', '_', plan.name)
+    return send_file(buf, mimetype='application/pdf', as_attachment=True,
+                     download_name=f'{safe_name}-complete-staffing-package.pdf')
 
 
 @app.route('/staffing/<int:plan_id>/pdf')
@@ -6780,6 +6902,111 @@ def _load_shift_history():
         except Exception:
             pass
     return entries
+
+
+def _sync_staffing_integrations(plan):
+    """Populate the Daily Brief and Shift Planner from an event staffing plan."""
+    from collections import defaultdict
+
+    grouped = defaultdict(list)
+    seen = set()
+    for position in sorted(plan.positions, key=lambda p: (p.sort_order or 0, p.id or 0)):
+        if position.status == 'cancelled':
+            continue
+        name = (position.employee_name or '').strip()
+        if not name:
+            continue
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        grouped[(position.role_name or 'Unassigned').strip()].append(position)
+
+    # Update today's matching Daily Brief staff list with event staffing assignments.
+    brief = DailyBrief.query.filter_by(brief_date=plan.event_date).first()
+    if not brief:
+        brief = DailyBrief(
+            brief_date=plan.event_date,
+            general_notes=f'Generated from event staffing plan: {plan.name}',
+            created_by_id=session.get('user_id'),
+        )
+        db.session.add(brief)
+        db.session.flush()
+    for old_staff in list(brief.staff_entries):
+        if not old_staff.is_backup:
+            db.session.delete(old_staff)
+    db.session.flush()
+    sort_order = 0
+    for role_name in sorted(grouped, key=str.casefold):
+        for position in grouped[role_name]:
+            shift = ''
+            if position.arrival_time or position.departure_time:
+                shift = ' - '.join(part for part in (position.arrival_time, position.departure_time) if part)
+            db.session.add(BriefStaff(
+                brief_id=brief.id,
+                name=(position.employee_name or '').strip(),
+                role=role_name,
+                shift_time=shift,
+                notes=position.responsibilities or '',
+                is_backup=False,
+                sort_order=sort_order,
+            ))
+            sort_order += 1
+
+    # Build a Shift Planner-compatible payload for the same event date.
+    bar_staff = []
+    room120_staff = []
+    server_sections = []
+    cook_sections = []
+    runner_sections = []
+
+    for role_name, positions in grouped.items():
+        names = [p.employee_name.strip() for p in positions if (p.employee_name or '').strip()]
+        role_key = role_name.casefold()
+        if 'room 120 bartender' in role_key:
+            room120_staff.extend(names)
+        elif 'bartender' in role_key:
+            bar_staff.extend(names)
+        elif 'server' in role_key:
+            server_sections.append({'name': role_name, 'servers': names})
+        elif 'cook' in role_key:
+            cook_sections.append({'name': role_name, 'cooks': names})
+        elif 'runner' in role_key:
+            runner_sections.append({'name': role_name, 'runners': names})
+
+    if not server_sections:
+        server_sections = []
+    if not cook_sections:
+        cook_sections = []
+    if not runner_sections:
+        runner_sections = []
+
+    shift_plan = {
+        'location_title': 'Room 120',
+        'event_name': plan.name,
+        'venue': 'Room 120',
+        'date': plan.event_date.isoformat(),
+        'bar': {
+            'sections': [
+                {'name': 'Main Bar', 'bartenders': bar_staff},
+            ] if bar_staff else [],
+        },
+        'room120_bartender_sections': [
+            {'name': 'Room 120 Bartenders', 'room120_bartenders': room120_staff}
+        ] if room120_staff else [],
+        'server_sections': server_sections,
+        'cook_sections': cook_sections,
+        'runner_sections': runner_sections,
+        'break_sections': [],
+        'all_employees': {
+            role_name: [p.employee_name for p in positions]
+            for role_name, positions in grouped.items()
+        },
+    }
+    fname = _save_shift_history(shift_plan)
+    session['shift_plan'] = shift_plan
+    session['shift_plan_file'] = fname
+    return {'brief_id': brief.id, 'shift_history_file': fname}
 
 
 def _shift_plan_date(value):
