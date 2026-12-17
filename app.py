@@ -6024,13 +6024,12 @@ def staffing_plan_detail(plan_id):
         flash('Access denied.', 'danger')
         return redirect(url_for('home'))
     plan = EventStaffPlan.query.get_or_404(plan_id)
-    employees = User.query.filter(User.active == True, User.role.in_(['admin','staff']))\
-        .order_by(User.first_name, User.last_name).all()
+    roster_entries = StaffingRosterEntry.query.filter_by(is_active=True).order_by(StaffingRosterEntry.employee_name).all()
     roles = StaffingRole.query.filter_by(is_active=True).order_by(StaffingRole.sort_order).all()
     event_types = StaffingEventType.query.filter_by(is_active=True).order_by(StaffingEventType.sort_order).all()
     totals = _staffing_labor_totals(plan)
     staffing_shortfall = _staffing_shortages(plan)
-    return render_template('staffing_plan.html', plan=plan, employees=employees, roles=roles,
+    return render_template('staffing_plan.html', plan=plan, employees=roster_entries, roles=roles,
                            event_types=event_types, totals=totals, staffing_shortfall=staffing_shortfall,
                            can_edit=_staffing_access('edit_event_staffing'),
                            can_assign=_staffing_access('assign_event_staffing'),
@@ -6201,17 +6200,17 @@ def staffing_save(plan_id):
             role_name = request.form.get(f'position_role_{index}', '').strip()
             if not role_name:
                 continue
-            employee_id = _safe_int(request.form.get(f'position_employee_{index}'), 0) or None
+            roster_entry_id = _safe_int(request.form.get(f'position_employee_{index}'), 0) or None
             role = StaffingRole.query.filter_by(display_name=role_name).first()
-            hourly_wage = _safe_float(request.form.get(f'position_wage_{index}'), 0)
-            if hourly_wage <= 0 and role:
-                hourly_wage = role.default_hourly_wage
-            employee = User.query.get(employee_id) if employee_id else None
-            employee_name = request.form.get(f'position_employee_name_{index}', '').strip()
-            if not employee_name and employee:
-                employee_name = f'{employee.first_name or ""} {employee.last_name or ""}'.strip()
+            selected_roster_entry = StaffingRosterEntry.query.get(roster_entry_id) if roster_entry_id else None
+            hourly_wage = (selected_roster_entry.hourly_wage if selected_roster_entry
+                            else _safe_float(request.form.get(f'position_wage_{index}'), 0)
+                            or (role.default_hourly_wage if role else 0))
+            employee_name = (selected_roster_entry.employee_name if selected_roster_entry
+                             else request.form.get(f'position_employee_name_{index}', '').strip())
             db.session.add(EventStaffPosition(
-                plan_id=plan.id, role_id=role.id if role else None, employee_id=employee_id,
+                plan_id=plan.id, role_id=role.id if role else None,
+                employee_id=selected_roster_entry.employee_id if selected_roster_entry else None,
                 role_name=role_name,
                 employee_name=employee_name or None,
                 arrival_time=request.form.get(f'position_arrival_{index}', '').strip(),
