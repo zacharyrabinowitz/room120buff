@@ -32,52 +32,76 @@
   </div>
 
   {% if (current_user.role == 'admin' and not view_as_member) or current_user.role == 'staff' %}
-  <style>
-    .portal-action-grid { display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:14px; width:100%; max-width:1180px; margin:0 auto; }
-    .portal-action-cluster { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:8px; border:1px solid var(--border); border-radius:10px; background:var(--bg-card); }
-    .portal-action-cluster .portal-card-box { height:58px; display:flex; align-items:center; justify-content:center; margin:0; padding:8px 10px; }
-    .portal-action-cluster .portal-card-box h5 { width:100%; margin:0; font-size:.82rem; line-height:1.25; text-align:center; }
-    .portal-action-cluster .portal-card-box h5 i { display:none; }
-    .portal-action-cluster-wide { grid-column:span 2; grid-template-columns:repeat(4,minmax(0,1fr)); }
-    @media (max-width:991px) { .portal-action-grid { grid-template-columns:1fr; } .portal-action-cluster-wide { grid-column:auto; } }
-    @media (max-width:575px) { .portal-action-cluster, .portal-action-cluster-wide { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-  </style>
-  <div class="portal-action-grid">
-    <div class="portal-action-cluster">
-      {% if authorized('manage_admins') %}<a href="{{ url_for('manage_admins') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Admins</h5></div></a>{% endif %}
-      {% if authorized('view_members') %}<a href="{{ url_for('manage_members') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Members</h5></div></a>{% endif %}
-      {% if authorized('view_members') %}<a href="{{ url_for('members_table') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Members Table</h5></div></a>{% endif %}
-    </div>
+  <div class="row g-3 justify-content-center">
+    {% if authorized('manage_admins') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('manage_admins') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-user-shield me-2" style="color:var(--accent);"></i>Admins</h5></div></a></div>
+    {% endif %}
 
-    <div class="portal-action-cluster">
-      {% if authorized('view_reservations') %}<a href="{{ url_for('admin_reservations') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Reservations</h5></div></a>{% endif %}
-      {% if authorized('view_events') %}<a href="{{ url_for('events') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Events</h5></div></a>{% endif %}
-      {% if authorized('view_private_events') %}<a href="{{ url_for('admin_private_events') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Private Events</h5></div></a>{% endif %}
-      {% if authorized('view_reservations') or authorized('view_events') or authorized('view_private_events') %}<a href="{{ url_for('admin_calendar') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Calendar</h5></div></a>{% endif %}
-    </div>
+    {% if authorized('view_members') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('manage_members') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-users me-2" style="color:var(--accent);"></i>Members</h5></div></a></div>
+    {% endif %}
+    {% if authorized('view_members') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('members_table') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-table me-2" style="color:var(--accent);"></i>Members Table</h5></div></a></div>
+    {% endif %}
 
-    <div class="portal-action-cluster">
-      {% if authorized('view_shift_planner') %}<a href="{{ url_for('shift_planner') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Shift Planner</h5></div></a>{% endif %}
-      {% if authorized('view_event_staffing') %}<a href="{{ url_for('staffing_dashboard') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Event Staffing</h5></div></a>{% endif %}
-      {% if current_user.role == 'admin' or authorized('view_day_planner') %}<a href="{{ url_for('planner_dashboard') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Day Planner</h5></div></a>{% endif %}
-      {% if current_user.role == 'admin' or authorized('view_daily_brief') %}<a href="{{ url_for('brief_dashboard') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Daily Brief</h5></div></a>{% endif %}
-      {% if current_user.role == 'admin' %}<a href="{{ url_for('settings_task_library') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Task Library</h5></div></a>{% endif %}
-    </div>
+    {% if authorized('view_reservations') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('admin_reservations') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-calendar me-2" style="color:var(--accent);"></i>Reservations</h5></div></a></div>
+    {% endif %}
+    {% if authorized('view_events') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('events') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-champagne-glasses me-2" style="color:var(--accent);"></i>Events</h5></div></a></div>
+    {% endif %}
+    {% if authorized('view_private_events') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('admin_private_events') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-star me-2" style="color:var(--accent);"></i>Private Events</h5></div></a></div>
+    {% endif %}
+    {% if authorized('view_reservations') or authorized('view_events') or authorized('view_private_events') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('admin_calendar') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-calendar-days me-2" style="color:var(--accent);"></i>Calendar</h5></div></a></div>
+    {% endif %}
 
-    <div class="portal-action-cluster">
-      {% if authorized('view_seating') %}<a href="{{ url_for('seating_map') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Seating Map</h5></div></a>{% endif %}
-      {% if authorized('edit_seating') %}<a href="{{ url_for('seating_layout') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Seating Editor</h5></div></a>{% endif %}
-      {% if authorized('view_applications') %}<a href="{{ url_for('admin_applications') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Applications</h5></div></a>{% endif %}
-      {% if authorized('add_invoice') %}<a href="{{ url_for('create_invoice') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Create Invoice</h5></div></a>{% endif %}
-    </div>
+    {% if authorized('view_seating') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('seating_map') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-map me-2" style="color:var(--accent);"></i>Seating Map</h5></div></a></div>
+    {% endif %}
+    {% if authorized('edit_seating') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('seating_layout') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-chair me-2" style="color:var(--accent);"></i>Seating Editor</h5></div></a></div>
+    {% endif %}
 
-    <div class="portal-action-cluster portal-action-cluster-wide">
-      {% if authorized('view_analytics') %}<a href="{{ url_for('admin_analytics') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Analytics</h5></div></a>{% endif %}
-      {% if authorized('view_reports') %}<a href="{{ url_for('admin_reports') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Reports</h5></div></a>{% endif %}
-      {% if authorized('view_sales_dashboard') %}<a href="{{ url_for('sales_dashboard') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Sales &amp; Labor</h5></div></a>{% endif %}
-      {% if authorized('view_settings') %}<a href="{{ url_for('admin_settings') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Settings</h5></div></a>{% endif %}
-      {% if authorized('view_audit') %}<a href="{{ url_for('admin_audit') }}" class="text-decoration-none"><div class="portal-card-box"><h5>Audit Log</h5></div></a>{% endif %}
-    </div>
+    {% if authorized('view_shift_planner') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('shift_planner') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-users-cog me-2" style="color:var(--accent);"></i>Shift Planner</h5></div></a></div>
+    {% endif %}
+    {% if authorized('view_event_staffing') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('staffing_dashboard') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-user-clock me-2" style="color:var(--accent);"></i>Event Staffing</h5></div></a></div>
+    {% endif %}
+    {% if current_user.role == 'admin' or authorized('view_day_planner') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('planner_dashboard') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-clipboard-check me-2" style="color:var(--accent);"></i>Day Planner</h5></div></a></div>
+    {% endif %}
+    {% if current_user.role == 'admin' or authorized('view_daily_brief') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('brief_dashboard') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-newspaper me-2" style="color:var(--accent);"></i>Daily Brief</h5></div></a></div>
+    {% endif %}
+    {% if current_user.role == 'admin' %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('settings_task_library') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-list-check me-2" style="color:var(--accent);"></i>Task Library</h5></div></a></div>
+    {% endif %}
+
+    {% if authorized('view_analytics') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('admin_analytics') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-chart-line me-2" style="color:var(--accent);"></i>Analytics</h5></div></a></div>
+    {% endif %}
+    {% if authorized('view_reports') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('admin_reports') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-chart-line me-2" style="color:var(--accent);"></i>Reports</h5></div></a></div>
+    {% endif %}
+    {% if authorized('view_sales_dashboard') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('sales_dashboard') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-chart-bar me-2" style="color:var(--accent);"></i>Sales &amp; Labor</h5></div></a></div>
+    {% endif %}
+
+    {% if authorized('view_applications') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('admin_applications') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-file-lines me-2" style="color:var(--accent);"></i>Applications</h5></div></a></div>
+    {% endif %}
+    {% if authorized('add_invoice') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('create_invoice') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-file-invoice-dollar me-2" style="color:var(--accent);"></i>Create Invoice</h5></div></a></div>
+    {% endif %}
+    {% if authorized('view_settings') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('admin_settings') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-cog me-2" style="color:var(--accent);"></i>Settings</h5></div></a></div>
+    {% endif %}
+    {% if authorized('view_audit') %}
+    <div class="col-6 col-md-3"><a href="{{ url_for('admin_audit') }}" class="text-decoration-none"><div class="portal-card-box"><h5><i class="fas fa-clipboard-list me-2" style="color:var(--accent);"></i>Audit Log</h5></div></a></div>
+    {% endif %}
   </div>
 
   {% elif current_user.role == 'member' or (current_user.role in ('admin', 'staff') and view_as_member) %}
