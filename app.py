@@ -6084,6 +6084,10 @@ def staffing_roster_upload(plan_id):
             role.display_name.strip().casefold(): role
             for role in StaffingRole.query.filter_by(is_active=True).all()
         }
+        payroll_roster = {
+            entry.normalized_name: entry
+            for entry in StaffingRosterEntry.query.filter_by(is_active=True).all()
+        }
 
         start_order = len(plan.positions) if request.form.get('roster_action') != 'replace' else 0
         imported = 0
@@ -6093,8 +6097,24 @@ def staffing_roster_upload(plan_id):
             if not role_name or not employee_name:
                 continue
 
-            employee = user_by_name.get(employee_name.casefold())
+            normalized_name = re.sub(r'[^a-z0-9]+', '', employee_name.casefold())
+            payroll_entry = payroll_roster.get(normalized_name)
+            employee = user_by_name.get(normalized_name)
+            if payroll_entry:
+                role_name = payroll_entry.role_name or role_name
             role = role_by_name.get(role_name.casefold())
+            if payroll_entry and not role:
+                role = StaffingRole(
+                    name=role_name.lower().replace(' ', '_'),
+                    display_name=role_name,
+                    default_hourly_wage=payroll_entry.hourly_wage,
+                    is_active=True,
+                    is_required=False,
+                    sort_order=StaffingRole.query.count(),
+                )
+                db.session.add(role)
+                db.session.flush()
+                role_by_name[role_name.casefold()] = role
             arrival, departure = _split_roster_shift(roster_row.get('shift', ''))
 
             existing = next((position for position in plan.positions
@@ -6108,8 +6128,12 @@ def staffing_roster_upload(plan_id):
                 existing.status = 'confirmed'
                 existing.employee_id = employee.id if employee else existing.employee_id
                 existing.employee_name = employee_name
+                existing.hourly_wage = (payroll_entry.hourly_wage if payroll_entry
+                                        else existing.hourly_wage or (role.default_hourly_wage if role else 0))
             else:
-                hourly_wage = role.default_hourly_wage if role else _safe_float(_staffing_setting('staffing_default_hourly_wage', 18), 18)
+                hourly_wage = (payroll_entry.hourly_wage if payroll_entry
+                               else role.default_hourly_wage if role
+                               else _safe_float(_staffing_setting('staffing_default_hourly_wage', 18), 18))
                 db.session.add(EventStaffPosition(
                     plan_id=plan.id,
                     role_id=role.id if role else None,
