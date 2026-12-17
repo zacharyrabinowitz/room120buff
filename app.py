@@ -5937,6 +5937,9 @@ def staffing_dashboard():
                            private_events=private_events,
                            statuses=['draft','pending_approval','approved','published','completed','cancelled'],
                            can_manage=_staffing_access('create_event_staffing','edit_event_staffing'),
+                           can_manage_settings=_staffing_access('manage_staffing_settings'),
+                           can_manage_templates=_staffing_access('manage_staffing_templates'),
+                           can_view_analytics=_staffing_access('view_staffing_analytics','view_event_staffing'),
                            can_approve=_staffing_access('approve_event_staffing'))
 
 
