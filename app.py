@@ -6209,15 +6209,20 @@ def staffing_save(plan_id):
             roster_entry_id = _safe_int(employee_value, 0) or None
             role = StaffingRole.query.filter_by(display_name=role_name).first()
             selected_roster_entry = StaffingRosterEntry.query.get(roster_entry_id) if roster_entry_id else None
+            payroll_entry = None
+            if not selected_roster_entry:
+                normalized_employee = re.sub(r'[^a-z0-9]+', '', employee_name.casefold())
+                payroll_entry = StaffingRosterEntry.query.filter_by(normalized_name=normalized_employee, is_active=True).first()
             hourly_wage = (selected_roster_entry.hourly_wage if selected_roster_entry
+                            else payroll_entry.hourly_wage if payroll_entry
                             else _safe_float(request.form.get(f'position_wage_{index}'), 0)
                             or (role.default_hourly_wage if role else 0))
-            employee_name = (selected_roster_entry.employee_name if selected_roster_entry
-                             else (employee_value if employee_value and not employee_value.isdigit()
-                                   else request.form.get(f'position_employee_name_{index}', '').strip()))
+            employee_name = (employee_value if employee_value and not employee_value.isdigit()
+                             else selected_roster_entry.employee_name if selected_roster_entry
+                             else request.form.get(f'position_employee_name_{index}', '').strip())
             db.session.add(EventStaffPosition(
                 plan_id=plan.id, role_id=role.id if role else None,
-                employee_id=selected_roster_entry.employee_id if selected_roster_entry else None,
+                employee_id=None,
                 role_name=role_name,
                 employee_name=employee_name or None,
                 arrival_time=request.form.get(f'position_arrival_{index}', '').strip(),
