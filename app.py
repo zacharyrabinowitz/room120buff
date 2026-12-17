@@ -6025,11 +6025,37 @@ def staffing_plan_detail(plan_id):
         return redirect(url_for('home'))
     plan = EventStaffPlan.query.get_or_404(plan_id)
     roster_entries = StaffingRosterEntry.query.filter_by(is_active=True).order_by(StaffingRosterEntry.employee_name).all()
+    roster_choices = []
+    seen_roster_names = set()
+    for position in plan.positions:
+        name = (position.employee_name or '').strip()
+        if name:
+            key = name.casefold()
+            if key not in seen_roster_names:
+                seen_roster_names.add(key)
+                payroll_entry = next((entry for entry in roster_entries if entry.normalized_name == re.sub(r'[^a-z0-9]+', '', key)), None)
+                roster_choices.append({
+                    'id': payroll_entry.id if payroll_entry else 0,
+                    'employee_name': name,
+                    'role_name': position.role_name or (payroll_entry.role_name if payroll_entry else ''),
+                    'hourly_wage': payroll_entry.hourly_wage if payroll_entry else (position.hourly_wage or 0),
+                })
+    for entry in roster_entries:
+        key = entry.normalized_name
+        if key not in seen_roster_names:
+            seen_roster_names.add(key)
+            roster_choices.append({
+                'id': entry.id,
+                'employee_name': entry.employee_name,
+                'role_name': entry.role_name,
+                'hourly_wage': entry.hourly_wage,
+            })
+    roster_choices.sort(key=lambda item: item['employee_name'].casefold())
     roles = StaffingRole.query.filter_by(is_active=True).order_by(StaffingRole.sort_order).all()
     event_types = StaffingEventType.query.filter_by(is_active=True).order_by(StaffingEventType.sort_order).all()
     totals = _staffing_labor_totals(plan)
     staffing_shortfall = _staffing_shortages(plan)
-    return render_template('staffing_plan.html', plan=plan, employees=roster_entries, roles=roles,
+    return render_template('staffing_plan.html', plan=plan, employees=roster_choices, roles=roles,
                            event_types=event_types, totals=totals, staffing_shortfall=staffing_shortfall,
                            can_edit=_staffing_access('edit_event_staffing'),
                            can_assign=_staffing_access('assign_event_staffing'),
@@ -6073,12 +6099,6 @@ def staffing_roster_upload(plan_id):
                 db.session.delete(position)
             db.session.flush()
 
-        employee_users = User.query.filter(User.active == True, User.role.in_(['admin','staff']))\
-            .order_by(User.first_name, User.last_name).all()
-        user_by_name = {
-            _staffing_employee_name(employee).casefold(): employee
-            for employee in employee_users
-        }
         role_by_name = {
             role.display_name.strip().casefold(): role
             for role in StaffingRole.query.filter_by(is_active=True).all()
@@ -6098,34 +6118,19 @@ def staffing_roster_upload(plan_id):
 
             normalized_name = re.sub(r'[^a-z0-9]+', '', employee_name.casefold())
             payroll_entry = payroll_roster.get(normalized_name)
-            employee = user_by_name.get(normalized_name)
-            if payroll_entry:
-                role_name = payroll_entry.role_name or role_name
+            employee = None
             role = role_by_name.get(role_name.casefold())
-            if payroll_entry and not role:
-                role = StaffingRole(
-                    name=role_name.lower().replace(' ', '_'),
-                    display_name=role_name,
-                    default_hourly_wage=payroll_entry.hourly_wage,
-                    is_active=True,
-                    is_required=False,
-                    sort_order=StaffingRole.query.count(),
-                )
-                db.session.add(role)
-                db.session.flush()
-                role_by_name[role_name.casefold()] = role
             arrival, departure = _split_roster_shift(roster_row.get('shift', ''))
 
             existing = next((position for position in plan.positions
-                             if (employee and position.employee_id == employee.id)
-                             or (((position.employee_name or '').strip().casefold() == employee_name.casefold())
+                             if (((position.employee_name or '').strip().casefold() == employee_name.casefold())
                                  and ((position.role_name or '').strip().casefold() == role_name.casefold()))), None)
             if existing:
                 existing.role_name = role_name
                 existing.arrival_time = arrival or existing.arrival_time
                 existing.departure_time = departure or existing.departure_time
                 existing.status = 'confirmed'
-                existing.employee_id = employee.id if employee else existing.employee_id
+                existing.employee_id = None
                 existing.employee_name = employee_name
                 existing.hourly_wage = (payroll_entry.hourly_wage if payroll_entry
                                         else existing.hourly_wage or (role.default_hourly_wage if role else 0))
@@ -6136,7 +6141,7 @@ def staffing_roster_upload(plan_id):
                 db.session.add(EventStaffPosition(
                     plan_id=plan.id,
                     role_id=role.id if role else None,
-                    employee_id=employee.id if employee else None,
+                    employee_id=None,
                     role_name=role_name,
                     employee_name=employee_name,
                     arrival_time=arrival,
@@ -6200,14 +6205,16 @@ def staffing_save(plan_id):
             role_name = request.form.get(f'position_role_{index}', '').strip()
             if not role_name:
                 continue
-            roster_entry_id = _safe_int(request.form.get(f'position_employee_{index}'), 0) or None
+            employee_value = request.form.get(f'position_employee_{index}', '').strip()
+            roster_entry_id = _safe_int(employee_value, 0) or None
             role = StaffingRole.query.filter_by(display_name=role_name).first()
             selected_roster_entry = StaffingRosterEntry.query.get(roster_entry_id) if roster_entry_id else None
             hourly_wage = (selected_roster_entry.hourly_wage if selected_roster_entry
                             else _safe_float(request.form.get(f'position_wage_{index}'), 0)
                             or (role.default_hourly_wage if role else 0))
             employee_name = (selected_roster_entry.employee_name if selected_roster_entry
-                             else request.form.get(f'position_employee_name_{index}', '').strip())
+                             else (employee_value if employee_value and not employee_value.isdigit()
+                                   else request.form.get(f'position_employee_name_{index}', '').strip()))
             db.session.add(EventStaffPosition(
                 plan_id=plan.id, role_id=role.id if role else None,
                 employee_id=selected_roster_entry.employee_id if selected_roster_entry else None,
@@ -6239,20 +6246,34 @@ def staffing_recalculate(plan_id):
     plan.recommendation_snapshot = json.dumps(result['recommendations'])
     plan.applied_rules_snapshot = json.dumps(result['applied_rules'])
     plan.manual_overrides = '{}'
+    current_assignments = {}
+    for position in list(plan.positions):
+        role_key = (position.role_name or '').strip().casefold()
+        if role_key:
+            current_assignments.setdefault(role_key, []).append(position)
     for position in list(plan.positions):
         db.session.delete(position)
     db.session.flush()
     for role_name, count in result['recommendations'].items():
         role = StaffingRole.query.filter_by(display_name=role_name).first()
+        role_key = role_name.casefold()
+        current = current_assignments.get(role_key, [])
         role_roster = StaffingRosterEntry.query.filter_by(role_name=role_name, is_active=True).order_by(StaffingRosterEntry.employee_name).all()
         for index in range(max(0, count)):
+            current_position = current[index] if index < len(current) else None
+            roster_entry = role_roster[index] if index < len(role_roster) else None
+            employee_name = (current_position.employee_name if current_position
+                              else roster_entry.employee_name if roster_entry else None)
+            hourly_wage = (current_position.hourly_wage if current_position
+                           else roster_entry.hourly_wage if roster_entry
+                           else role.default_hourly_wage if role else 18)
             db.session.add(EventStaffPosition(plan_id=plan.id, role_id=role.id if role else None,
                 role_name=role_name,
-                employee_id=role_roster[index].employee_id if index < len(role_roster) else None,
-                employee_name=role_roster[index].employee_name if index < len(role_roster) else None,
-                hourly_wage=(role_roster[index].hourly_wage if index < len(role_roster)
-                             else role.default_hourly_wage if role else 18),
-                arrival_time=plan.start_time, departure_time=plan.end_time,
+                employee_id=roster_entry.employee_id if roster_entry and employee_name == roster_entry.employee_name else None,
+                employee_name=employee_name,
+                hourly_wage=hourly_wage,
+                arrival_time=(current_position.arrival_time if current_position else plan.start_time),
+                departure_time=(current_position.departure_time if current_position else plan.end_time),
                 status='draft', sort_order=index))
     plan.revision_number += 1
     _staffing_create_revision(plan, 'Recommendations recalculated')
