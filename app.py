@@ -5567,7 +5567,13 @@ def run_migrations():
 
 
 with app.app_context():
-    db.create_all()
+    try:
+        db.create_all()
+    except Exception as create_error:
+        message = str(create_error).lower()
+        if 'already exists' not in message:
+            raise
+        logger.warning(f'Schema creation race detected; existing tables reused: {create_error}')
     run_migrations()
     seed_membership_types()
     seed_club_settings()
