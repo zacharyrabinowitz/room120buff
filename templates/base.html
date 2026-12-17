@@ -68,6 +68,7 @@
             <li class="nav-item"><a class="nav-link" href="{{ url_for('sales_dashboard') }}">Sales &amp; Labor</a></li>
             <li class="nav-item"><a class="nav-link" href="{{ url_for('planner_dashboard') }}">Planner</a></li>
             <li class="nav-item"><a class="nav-link" href="{{ url_for('brief_dashboard') }}">Brief</a></li>
+            <li class="nav-item"><a class="nav-link" href="{{ url_for('staffing_dashboard') }}">Event Staffing</a></li>
           {% elif session.get('role') == 'staff' %}
             {% if authorized('view_members') %}
             <li class="nav-item"><a class="nav-link" href="{{ url_for('manage_members') }}">Members</a></li>
@@ -86,6 +87,9 @@
             {% endif %}
             {% if authorized('view_day_planner') %}
             <li class="nav-item"><a class="nav-link" href="{{ url_for('planner_dashboard') }}">Planner</a></li>
+            {% endif %}
+            {% if authorized('view_event_staffing') %}
+            <li class="nav-item"><a class="nav-link" href="{{ url_for('staffing_dashboard') }}">Event Staffing</a></li>
             {% endif %}
             {% if authorized('view_daily_brief') %}
             <li class="nav-item"><a class="nav-link" href="{{ url_for('brief_dashboard') }}">Brief</a></li>

@@ -700,6 +700,164 @@ class DayPlanTask(db.Model):
     assigned_to      = db.relationship('User', foreign_keys=[assigned_to_id])
 
 
+# ── Event Staffing ─────────────────────────────────────────────────────────
+
+class StaffingRole(db.Model):
+    __tablename__ = 'staffing_role'
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), unique=True, nullable=False)
+    display_name = db.Column(db.String(100), nullable=False)
+    description = db.Column(db.Text)
+    default_hourly_wage = db.Column(db.Float, default=0.0)
+    is_active = db.Column(db.Boolean, default=True)
+    is_required = db.Column(db.Boolean, default=False)
+    sort_order = db.Column(db.Integer, default=0)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class StaffingEventType(db.Model):
+    __tablename__ = 'staffing_event_type'
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), unique=True, nullable=False)
+    is_active = db.Column(db.Boolean, default=True)
+    sort_order = db.Column(db.Integer, default=0)
+
+
+class StaffingRule(db.Model):
+    __tablename__ = 'staffing_rule'
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(200), nullable=False)
+    event_type_id = db.Column(db.Integer, db.ForeignKey('staffing_event_type.id'), nullable=True)
+    role_id = db.Column(db.Integer, db.ForeignKey('staffing_role.id'), nullable=True)
+    calculation_method = db.Column(db.String(30), nullable=False, default='fixed')
+    fixed_count = db.Column(db.Integer, default=0)
+    guests_per_employee = db.Column(db.Integer)
+    min_required = db.Column(db.Integer, default=0)
+    max_recommended = db.Column(db.Integer)
+    attendance_ranges = db.Column(db.Text, default='[]')
+    conditions = db.Column(db.Text, default='{}')
+    actions = db.Column(db.Text, default='{}')
+    arrival_offset_minutes = db.Column(db.Integer, default=60)
+    departure_offset_minutes = db.Column(db.Integer, default=30)
+    setup_minutes = db.Column(db.Integer, default=0)
+    cleanup_minutes = db.Column(db.Integer, default=0)
+    min_shift_minutes = db.Column(db.Integer, default=240)
+    max_shift_minutes = db.Column(db.Integer, default=720)
+    hourly_wage = db.Column(db.Float)
+    is_required = db.Column(db.Boolean, default=False)
+    included_in_labor_cost = db.Column(db.Boolean, default=True)
+    priority = db.Column(db.Integer, default=0)
+    is_active = db.Column(db.Boolean, default=True)
+    draft = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    event_type = db.relationship('StaffingEventType')
+    role = db.relationship('StaffingRole')
+
+
+class StaffingTemplate(db.Model):
+    __tablename__ = 'staffing_template'
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(200), nullable=False)
+    event_type_id = db.Column(db.Integer, db.ForeignKey('staffing_event_type.id'), nullable=True)
+    default_attendance = db.Column(db.Integer)
+    expected_revenue = db.Column(db.Float)
+    labor_budget = db.Column(db.Float)
+    setup_responsibilities = db.Column(db.Text)
+    closing_responsibilities = db.Column(db.Text)
+    special_instructions = db.Column(db.Text)
+    requirements = db.Column(db.Text, default='{}')
+    is_archived = db.Column(db.Boolean, default=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    event_type = db.relationship('StaffingEventType')
+
+
+class EventStaffPlan(db.Model):
+    __tablename__ = 'event_staff_plan'
+    id = db.Column(db.Integer, primary_key=True)
+    event_id = db.Column(db.Integer, db.ForeignKey('event.id'), nullable=True)
+    private_event_id = db.Column(db.Integer, db.ForeignKey('private_event_request.id'), nullable=True)
+    template_id = db.Column(db.Integer, db.ForeignKey('staffing_template.id'), nullable=True)
+    name = db.Column(db.String(200), nullable=False)
+    event_type = db.Column(db.String(100), nullable=False, default='Custom Event')
+    event_date = db.Column(db.Date, nullable=False)
+    start_time = db.Column(db.String(10))
+    end_time = db.Column(db.String(10))
+    room_open_time = db.Column(db.String(10))
+    room_close_time = db.Column(db.String(10))
+    expected_attendance = db.Column(db.Integer, default=0)
+    confirmed_attendance = db.Column(db.Integer)
+    actual_attendance = db.Column(db.Integer)
+    expected_revenue = db.Column(db.Float)
+    actual_revenue = db.Column(db.Float)
+    reservation_count = db.Column(db.Integer, default=0)
+    expected_walk_ins = db.Column(db.Integer, default=0)
+    food_service = db.Column(db.String(100))
+    beverage_service = db.Column(db.String(100))
+    special_requirements = db.Column(db.Text)
+    manager_notes = db.Column(db.Text)
+    labor_budget = db.Column(db.Float)
+    status = db.Column(db.String(30), nullable=False, default='draft')
+    recommendation_snapshot = db.Column(db.Text, default='{}')
+    applied_rules_snapshot = db.Column(db.Text, default='[]')
+    manual_overrides = db.Column(db.Text, default='{}')
+    actual_labor_hours = db.Column(db.Float)
+    actual_labor_cost = db.Column(db.Float)
+    employee_calloffs = db.Column(db.Text)
+    staffing_adjustments = db.Column(db.Text)
+    service_issues = db.Column(db.Text)
+    manager_feedback = db.Column(db.Text)
+    staffing_effectiveness = db.Column(db.String(40))
+    revision_number = db.Column(db.Integer, default=1)
+    created_by_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    approved_by_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    published_by_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    approved_at = db.Column(db.DateTime)
+    published_at = db.Column(db.DateTime)
+    event = db.relationship('Event')
+    private_event = db.relationship('PrivateEventRequest')
+    template = db.relationship('StaffingTemplate')
+    created_by = db.relationship('User', foreign_keys=[created_by_id])
+    approved_by = db.relationship('User', foreign_keys=[approved_by_id])
+    published_by = db.relationship('User', foreign_keys=[published_by_id])
+
+
+class EventStaffPosition(db.Model):
+    __tablename__ = 'event_staff_position'
+    id = db.Column(db.Integer, primary_key=True)
+    plan_id = db.Column(db.Integer, db.ForeignKey('event_staff_plan.id'), nullable=False)
+    role_id = db.Column(db.Integer, db.ForeignKey('staffing_role.id'), nullable=True)
+    employee_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    role_name = db.Column(db.String(100), nullable=False)
+    employee_name = db.Column(db.String(200))
+    arrival_time = db.Column(db.String(10))
+    departure_time = db.Column(db.String(10))
+    responsibilities = db.Column(db.Text)
+    hourly_wage = db.Column(db.Float)
+    status = db.Column(db.String(30), default='draft')
+    sort_order = db.Column(db.Integer, default=0)
+    is_backup = db.Column(db.Boolean, default=False)
+    plan = db.relationship('EventStaffPlan', backref=db.backref('positions', cascade='all, delete-orphan', lazy='select'))
+    role = db.relationship('StaffingRole')
+    employee = db.relationship('User', foreign_keys=[employee_id])
+
+
+class EventStaffRevision(db.Model):
+    __tablename__ = 'event_staff_revision'
+    id = db.Column(db.Integer, primary_key=True)
+    plan_id = db.Column(db.Integer, db.ForeignKey('event_staff_plan.id'), nullable=False)
+    revision_number = db.Column(db.Integer, nullable=False)
+    snapshot = db.Column(db.Text, nullable=False, default='{}')
+    changed_by_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    changed_at = db.Column(db.DateTime, default=datetime.utcnow)
+    change_note = db.Column(db.Text)
+    plan = db.relationship('EventStaffPlan', backref=db.backref('revisions', cascade='all, delete-orphan', lazy='select'))
+    changed_by = db.relationship('User', foreign_keys=[changed_by_id])
+
+
 # ── Daily Brief ──────────────────────────────────────────────────────────────
 
 class DailyBrief(db.Model):
@@ -997,6 +1155,19 @@ PERMISSIONS = {
     'Daily Brief': {
         'view_daily_brief':   'View daily briefing sheets',
         'manage_daily_brief': 'Create, edit & delete daily briefing sheets',
+    },
+    'Event Staffing': {
+        'view_event_staffing': 'View staffing plans & analytics',
+        'create_event_staffing': 'Create staffing plans',
+        'edit_event_staffing': 'Edit staffing plans',
+        'assign_event_staffing': 'Assign employees to staffing positions',
+        'view_event_labor_costs': 'View labor costs & budgets',
+        'approve_event_staffing': 'Approve staffing plans',
+        'publish_event_staffing': 'Publish staffing plans',
+        'manage_staffing_templates': 'Manage staffing templates',
+        'manage_staffing_settings': 'Manage staffing roles, rules & settings',
+        'view_staffing_analytics': 'View staffing analytics',
+        'complete_event_review': 'Complete post-event reviews',
     },
     'Settings & System': {
         'view_settings':           'View settings page',
@@ -5402,6 +5573,900 @@ with app.app_context():
     seed_club_settings()
 
 # =====================================================
+# EVENT STAFFING
+# =====================================================
+
+STAFFING_DEFAULT_TYPES = [
+    'Sabres Game', 'Concert', 'Private Event', 'Corporate Event', 'Member Event',
+    'Special Event', 'Regular Operating Day', 'Custom Event'
+]
+STAFFING_DEFAULT_ROLES = [
+    ('Manager', 28.0), ('Bartender', 22.0), ('Server', 18.0), ('Barback', 18.0),
+    ('Food Runner', 17.0), ('Busser', 16.0), ('Host', 18.0), ('Security', 25.0),
+    ('Kitchen Staff', 20.0), ('Event Coordinator', 24.0)
+]
+
+
+def seed_staffing_defaults():
+    existing_types = {
+        item.name for item in StaffingEventType.query.with_entities(StaffingEventType.name).all()
+    }
+    new_types = [
+        StaffingEventType(name=name, sort_order=index)
+        for index, name in enumerate(STAFFING_DEFAULT_TYPES)
+        if name not in existing_types
+    ]
+    if new_types:
+        db.session.add_all(new_types)
+        db.session.commit()
+
+    existing_roles = {
+        item.name for item in StaffingRole.query.with_entities(StaffingRole.name).all()
+    }
+    new_roles = [
+        StaffingRole(
+            name=name.lower().replace(' ', '_'), display_name=name,
+            default_hourly_wage=wage, is_active=True,
+            is_required=name in ('Manager', 'Bartender'), sort_order=index,
+        )
+        for index, (name, wage) in enumerate(STAFFING_DEFAULT_ROLES)
+        if name.lower().replace(' ', '_') not in existing_roles
+    ]
+    if new_roles:
+        db.session.add_all(new_roles)
+        db.session.commit()
+
+
+with app.app_context():
+    seed_staffing_defaults()
+
+
+def _safe_float(value, default=0.0):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_int(value, default=0):
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def _parse_time_minutes(value):
+    if not value:
+        return None
+    match = re.fullmatch(r'\s*(\d{1,2})(?:[:](\d{2}))?\s*(am|pm)?\s*', str(value).strip(), re.I)
+    if not match:
+        return None
+    hour = int(match.group(1)); minute = int(match.group(2) or 0); period = (match.group(3) or '').lower()
+    if minute > 59:
+        return None
+    if period:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if period == 'pm' else 0)
+    elif hour > 23:
+        return None
+    return hour * 60 + minute
+
+
+def _format_minutes(minutes_value):
+    if minutes_value is None:
+        return ''
+    minutes_value %= 24 * 60
+    hour = minutes_value // 60
+    minute = minutes_value % 60
+    period = 'PM' if hour >= 12 else 'AM'
+    hour12 = hour % 12 or 12
+    return f'{hour12}:{minute:02d} {period}'
+
+
+def _staffing_setting(key, default):
+    return get_setting(key, str(default))
+
+
+def _load_json(value, default):
+    try:
+        loaded = json.loads(value or '')
+        return loaded if loaded is not None else default
+    except (TypeError, json.JSONDecodeError):
+        return default
+
+
+def _staffing_attendance_ranges(rule, attendance):
+    ranges = _load_json(rule.attendance_ranges, [])
+    for item in ranges:
+        try:
+            minimum = int(item.get('min', 0)); maximum = int(item.get('max', 10**9))
+            if minimum <= attendance <= maximum:
+                return int(item.get('count', 0))
+        except (AttributeError, TypeError, ValueError):
+            continue
+    return rule.fixed_count or 0
+
+
+def _evaluate_staffing_condition(plan, condition):
+    field = (condition.get('field') or '').strip()
+    operator = (condition.get('operator') or 'gte').strip().lower()
+    target = condition.get('value')
+    values = {
+        'attendance': plan.expected_attendance or 0,
+        'confirmed_attendance': plan.confirmed_attendance or plan.expected_attendance or 0,
+        'revenue': plan.expected_revenue or 0,
+        'reservations': plan.reservation_count or 0,
+        'walk_ins': plan.expected_walk_ins or 0,
+        'weekend': plan.event_date.weekday() >= 5 if plan.event_date else False,
+        'food_service': bool(plan.food_service),
+        'beverage_service': bool(plan.beverage_service),
+    }
+    actual = values.get(field)
+    if actual is None:
+        actual = str(getattr(plan, field, '') or '').strip().casefold()
+    try:
+        target_value = float(target) if isinstance(actual, (int, float)) else str(target).strip().casefold()
+    except (TypeError, ValueError):
+        target_value = str(target).strip().casefold()
+    if isinstance(actual, bool):
+        return bool(actual) if operator in ('is', 'equals') else not bool(actual)
+    if isinstance(actual, (int, float)):
+        if operator == 'gt': return actual > target_value
+        if operator == 'gte': return actual >= target_value
+        if operator == 'lt': return actual < target_value
+        if operator == 'lte': return actual <= target_value
+        if operator == 'eq': return actual == target_value
+        if operator == 'neq': return actual != target_value
+    return str(actual).strip().casefold() == str(target_value).strip().casefold()
+
+
+def _calculate_event_staffing(plan):
+    attendance = plan.confirmed_attendance or plan.expected_attendance or 0
+    revenue = plan.expected_revenue or 0
+    template = plan.template
+    template_requirements = _load_json(template.requirements if template else '{}', {})
+    rules = StaffingRule.query.filter_by(is_active=True).order_by(StaffingRule.priority, StaffingRule.id).all()
+    recommendations = {}
+    applied = []
+
+    role_rules = {}
+    for rule in rules:
+        if rule.event_type_id:
+            type_name = rule.event_type.name if rule.event_type else ''
+            if type_name.casefold() != (plan.event_type or '').strip().casefold():
+                continue
+        if rule.role_id:
+            role_name = rule.role.display_name
+        else:
+            role_name = 'General'
+        role_rules.setdefault(role_name, []).append(rule)
+
+    for role in StaffingRole.query.filter_by(is_active=True).order_by(StaffingRole.sort_order, StaffingRole.id).all():
+        count = 0
+        rule_sources = role_rules.get(role.display_name, [])
+        global_role = role_rules.get(role.display_name, [])
+        for rule in global_role:
+            method = rule.calculation_method
+            if method == 'fixed':
+                count = rule.fixed_count or 0
+            elif method == 'guest_ratio' and rule.guests_per_employee:
+                count = max(rule.min_required or 0, (attendance + rule.guests_per_employee - 1) // rule.guests_per_employee)
+            elif method == 'attendance_ranges':
+                count = _staffing_attendance_ranges(rule, attendance)
+            elif method == 'manual':
+                count = rule.fixed_count or 0
+            count = max(count, rule.min_required or 0)
+            count = min(count, rule.max_recommended) if rule.max_recommended is not None else count
+            if count:
+                applied.append({'role': role.display_name, 'rule': rule.name, 'method': method, 'count': count})
+        recommendations[role.display_name] = count
+
+    for role_name, count in template_requirements.items():
+        if role_name in recommendations:
+            recommendations[role_name] = int(count)
+            applied.append({'role': role_name, 'rule': 'Staffing template', 'method': 'template', 'count': int(count)})
+
+    for rule in rules:
+        if rule.event_type_id:
+            type_name = rule.event_type.name if rule.event_type else ''
+            if type_name.casefold() != (plan.event_type or '').strip().casefold():
+                continue
+        condition_group = _load_json(rule.conditions, {})
+        conditions = condition_group.get('conditions', []) if isinstance(condition_group, dict) else []
+        combine = (condition_group.get('combine') or 'and').lower()
+        matches = [_evaluate_staffing_condition(plan, item) for item in conditions]
+        applicable = all(matches) if combine == 'and' else any(matches)
+        if conditions and applicable:
+            actions = _load_json(rule.actions, {})
+            role_name = rule.role.display_name if rule.role else actions.get('role')
+            action = actions.get('action') or 'set_count'
+            amount = _safe_int(actions.get('count', 1))
+            if role_name in recommendations:
+                if action == 'add': recommendations[role_name] = recommendations.get(role_name, 0) + amount
+                elif action == 'remove': recommendations[role_name] = max(0, recommendations.get(role_name, 0) - amount)
+                elif action in ('set', 'set_count'): recommendations[role_name] = amount
+                elif action == 'set_min': recommendations[role_name] = max(recommendations.get(role_name, 0), amount)
+                elif action == 'exclude': recommendations[role_name] = 0
+                elif action == 'require': recommendations[role_name] = max(recommendations.get(role_name, 0), amount or 1)
+                applied.append({'role': role_name, 'rule': rule.name, 'method': 'conditional', 'count': recommendations.get(role_name, 0)})
+
+    return {'recommendations': recommendations, 'applied_rules': applied}
+
+
+def _staffing_labor_totals(plan):
+    regular_hours = 0.0
+    overtime_hours = 0.0
+    regular_wages = 0.0
+    overtime_wages = 0.0
+    overtime_threshold = _safe_float(_staffing_setting('staffing_overtime_threshold_hours', 40), 40)
+    overtime_multiplier = _safe_float(_staffing_setting('staffing_overtime_multiplier', 1.5), 1.5)
+    burden = _safe_float(_staffing_setting('staffing_payroll_burden_percent', 0), 0) / 100
+    for position in plan.positions:
+        if position.status == 'cancelled':
+            continue
+        start = _parse_time_minutes(position.arrival_time)
+        end = _parse_time_minutes(position.departure_time)
+        hours = 0.0
+        if start is not None and end is not None:
+            if end < start:
+                end += 24 * 60
+            hours = max(0.0, (end - start) / 60)
+        wage = position.hourly_wage or 0
+        regular = min(hours, overtime_threshold)
+        overtime = max(0, hours - overtime_threshold)
+        regular_hours += regular
+        overtime_hours += overtime
+        regular_wages += regular * wage
+        overtime_wages += overtime * wage * overtime_multiplier
+    subtotal = regular_wages + overtime_wages
+    burden_cost = subtotal * burden
+    revenue = plan.expected_revenue or 0
+    labor_percent = (subtotal + burden_cost) / revenue * 100 if revenue else 0
+    return {
+        'employee_count': sum(1 for p in plan.positions if p.status != 'cancelled'),
+        'regular_hours': round(regular_hours, 2), 'overtime_hours': round(overtime_hours, 2),
+        'regular_wages': round(regular_wages, 2), 'overtime_wages': round(overtime_wages, 2),
+        'payroll_burden': round(burden_cost, 2), 'labor_cost': round(subtotal + burden_cost, 2),
+        'labor_percent': round(labor_percent, 2),
+        'remaining_budget': round((plan.labor_budget or 0) - (subtotal + burden_cost), 2),
+        'revenue_per_labor_hour': round(revenue / (regular_hours + overtime_hours), 2) if regular_hours + overtime_hours else 0,
+    }
+
+
+def _staffing_create_revision(plan, note=None):
+    snapshot = {
+        'plan': {
+            'name': plan.name, 'event_type': plan.event_type, 'event_date': str(plan.event_date),
+            'start_time': plan.start_time, 'end_time': plan.end_time,
+            'expected_attendance': plan.expected_attendance, 'expected_revenue': plan.expected_revenue,
+            'labor_budget': plan.labor_budget, 'status': plan.status,
+        },
+        'recommendation': _load_json(plan.recommendation_snapshot, {}),
+        'applied_rules': _load_json(plan.applied_rules_snapshot, []),
+        'positions': [{
+            'role_name': p.role_name, 'employee_name': p.employee_name,
+            'arrival_time': p.arrival_time, 'departure_time': p.departure_time,
+            'responsibilities': p.responsibilities, 'hourly_wage': p.hourly_wage,
+            'status': p.status,
+        } for p in plan.positions],
+    }
+    db.session.add(EventStaffRevision(
+        plan_id=plan.id, revision_number=plan.revision_number,
+        snapshot=json.dumps(snapshot), changed_by_id=session.get('user_id'), change_note=note,
+    ))
+
+
+def _staffing_access(*permissions):
+    return session.get('role') == 'admin' or authorized(*permissions)
+
+
+@app.route('/staffing')
+@app.route('/event-staffing')
+def staffing_dashboard():
+    if not _staffing_access('view_event_staffing'):
+        flash('Access denied.', 'danger')
+        return redirect(url_for('home'))
+    today = date.today()
+    plans = EventStaffPlan.query.order_by(EventStaffPlan.event_date.desc(), EventStaffPlan.id.desc()).all()
+    status_filter = request.args.get('status', '').strip()
+    type_filter = request.args.get('event_type', '').strip()
+    date_from = request.args.get('date_from', '').strip()
+    date_to = request.args.get('date_to', '').strip()
+    filtered = []
+    for plan in plans:
+        if status_filter and plan.status != status_filter:
+            continue
+        if type_filter and plan.event_type != type_filter:
+            continue
+        if date_from:
+            try:
+                if plan.event_date < datetime.strptime(date_from, '%Y-%m-%d').date(): continue
+            except ValueError: pass
+        if date_to:
+            try:
+                if plan.event_date > datetime.strptime(date_to, '%Y-%m-%d').date(): continue
+            except ValueError: pass
+        filtered.append(plan)
+    event_types = StaffingEventType.query.filter_by(is_active=True).order_by(StaffingEventType.sort_order).all()
+    public_events = Event.query.order_by(Event.date.desc()).all()
+    private_events = PrivateEventRequest.query.order_by(PrivateEventRequest.event_date.desc()).all()
+    return render_template('staffing_dashboard.html', plans=filtered, today=today,
+                           event_types=event_types, public_events=public_events,
+                           private_events=private_events,
+                           statuses=['draft','pending_approval','approved','published','completed','cancelled'],
+                           can_manage=_staffing_access('create_event_staffing','edit_event_staffing'),
+                           can_approve=_staffing_access('approve_event_staffing'))
+
+
+@app.route('/staffing/create', methods=['POST'])
+def staffing_create():
+    if not _staffing_access('create_event_staffing'):
+        flash('Access denied.', 'danger')
+        return redirect(url_for('staffing_dashboard'))
+    name = request.form.get('name', '').strip()
+    event_type = request.form.get('event_type', 'Custom Event').strip()
+    event_date = request.form.get('event_date', '').strip()
+    try:
+        plan_date = datetime.strptime(event_date, '%Y-%m-%d').date()
+    except ValueError:
+        flash('A valid event date is required.', 'danger')
+        return redirect(url_for('staffing_dashboard'))
+    if not name:
+        flash('An event name is required.', 'danger')
+        return redirect(url_for('staffing_dashboard'))
+    template_id = _safe_int(request.form.get('template_id'), 0) or None
+    plan = EventStaffPlan(
+        name=name, event_type=event_type, event_date=plan_date,
+        template_id=template_id,
+        event_id=_safe_int(request.form.get('event_id'), 0) or None,
+        private_event_id=_safe_int(request.form.get('private_event_id'), 0) or None,
+        start_time=request.form.get('start_time', '').strip(), end_time=request.form.get('end_time', '').strip(),
+        room_open_time=request.form.get('room_open_time', '').strip(), room_close_time=request.form.get('room_close_time', '').strip(),
+        expected_attendance=_safe_int(request.form.get('expected_attendance'), 0),
+        confirmed_attendance=_safe_int(request.form.get('confirmed_attendance'), 0) or None,
+        expected_revenue=_safe_float(request.form.get('expected_revenue'), 0),
+        reservation_count=_safe_int(request.form.get('reservation_count'), 0),
+        expected_walk_ins=_safe_int(request.form.get('expected_walk_ins'), 0),
+        food_service=request.form.get('food_service', '').strip(), beverage_service=request.form.get('beverage_service', '').strip(),
+        special_requirements=request.form.get('special_requirements', '').strip(), manager_notes=request.form.get('manager_notes', '').strip(),
+        labor_budget=_safe_float(request.form.get('labor_budget'), 0) or None,
+        created_by_id=session.get('user_id'),
+    )
+    db.session.add(plan)
+    db.session.flush()
+    result = _calculate_event_staffing(plan)
+    plan.recommendation_snapshot = json.dumps(result['recommendations'])
+    plan.applied_rules_snapshot = json.dumps(result['applied_rules'])
+    for role_name, count in result['recommendations'].items():
+        role = StaffingRole.query.filter_by(display_name=role_name).first()
+        for index in range(max(0, count)):
+            db.session.add(EventStaffPosition(
+                plan_id=plan.id, role_id=role.id if role else None, role_name=role_name,
+                hourly_wage=role.default_hourly_wage if role else _safe_float(_staffing_setting('staffing_default_hourly_wage', 18), 18),
+                arrival_time=plan.start_time, departure_time=plan.end_time,
+                status='draft', sort_order=index,
+            ))
+    _staffing_create_revision(plan, 'Plan created and recommendations calculated')
+    log_audit('event_staffing', 'Created staffing plan', f'{plan.name} — {plan.event_date}')
+    db.session.commit()
+    flash('Staffing plan created.', 'success')
+    return redirect(url_for('staffing_plan_detail', plan_id=plan.id))
+
+
+@app.route('/staffing/<int:plan_id>')
+def staffing_plan_detail(plan_id):
+    if not _staffing_access('view_event_staffing'):
+        flash('Access denied.', 'danger')
+        return redirect(url_for('home'))
+    plan = EventStaffPlan.query.get_or_404(plan_id)
+    employees = User.query.filter(User.active == True, User.role.in_(['admin','staff']))\
+        .order_by(User.first_name, User.last_name).all()
+    roles = StaffingRole.query.filter_by(is_active=True).order_by(StaffingRole.sort_order).all()
+    event_types = StaffingEventType.query.filter_by(is_active=True).order_by(StaffingEventType.sort_order).all()
+    totals = _staffing_labor_totals(plan)
+    return render_template('staffing_plan.html', plan=plan, employees=employees, roles=roles,
+                           event_types=event_types, totals=totals,
+                           can_edit=_staffing_access('edit_event_staffing'),
+                           can_assign=_staffing_access('assign_event_staffing'),
+                           can_view_costs=_staffing_access('view_event_labor_costs'),
+                           can_approve=_staffing_access('approve_event_staffing'),
+                           can_publish=_staffing_access('publish_event_staffing'),
+                           can_complete=_staffing_access('complete_event_review'))
+
+
+@app.route('/staffing/<int:plan_id>/roster-upload', methods=['POST'])
+def staffing_roster_upload(plan_id):
+    if not _staffing_access('edit_event_staffing','assign_event_staffing'):
+        flash('Access denied.', 'danger')
+        return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+
+    plan = EventStaffPlan.query.get_or_404(plan_id)
+    file = request.files.get('roster_file')
+    if not file:
+        flash('Choose a CSV or PDF roster to upload.', 'danger')
+        return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+
+    filename = (file.filename or '').lower()
+    if not (filename.endswith('.csv') or filename.endswith('.pdf')):
+        flash('Roster must be a CSV or PDF file.', 'danger')
+        return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+
+    try:
+        raw = file.read()
+        employees = _parse_roster_csv(raw) if filename.endswith('.csv') else _parse_roster_pdf(raw)
+        roster_rows = _unique_roster_people([
+            dict(employee, position=position)
+            for position, rows in employees.items()
+            for employee in rows
+        ])
+        if not roster_rows:
+            flash('No working employees were found in the roster.', 'warning')
+            return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+
+        if request.form.get('roster_action') == 'replace':
+            for position in list(plan.positions):
+                db.session.delete(position)
+            db.session.flush()
+
+        employee_users = User.query.filter(User.active == True, User.role.in_(['admin','staff']))\
+            .order_by(User.first_name, User.last_name).all()
+        user_by_name = {
+            _staffing_employee_name(employee).casefold(): employee
+            for employee in employee_users
+        }
+        role_by_name = {
+            role.display_name.strip().casefold(): role
+            for role in StaffingRole.query.filter_by(is_active=True).all()
+        }
+
+        start_order = len(plan.positions) if request.form.get('roster_action') != 'replace' else 0
+        imported = 0
+        for offset, roster_row in enumerate(roster_rows):
+            role_name = (roster_row.get('position') or '').strip()
+            employee_name = (roster_row.get('name') or '').strip()
+            if not role_name or not employee_name:
+                continue
+
+            employee = user_by_name.get(employee_name.casefold())
+            role = role_by_name.get(role_name.casefold())
+            arrival, departure = _split_roster_shift(roster_row.get('shift', ''))
+
+            existing = None
+            if not employee and employee_name:
+                existing = next((position for position in plan.positions
+                                 if (position.employee_name or '').strip().casefold() == employee_name.casefold()
+                                 and (position.role_name or '').strip().casefold() == role_name.casefold()), None)
+            if existing:
+                existing.role_name = role_name
+                existing.arrival_time = arrival or existing.arrival_time
+                existing.departure_time = departure or existing.departure_time
+                existing.status = 'confirmed'
+                existing.employee_id = employee.id if employee else existing.employee_id
+                existing.employee_name = employee_name
+            else:
+                hourly_wage = role.default_hourly_wage if role else _safe_float(_staffing_setting('staffing_default_hourly_wage', 18), 18)
+                db.session.add(EventStaffPosition(
+                    plan_id=plan.id,
+                    role_id=role.id if role else None,
+                    employee_id=employee.id if employee else None,
+                    role_name=role_name,
+                    employee_name=employee_name,
+                    arrival_time=arrival,
+                    departure_time=departure,
+                    hourly_wage=hourly_wage,
+                    status='confirmed',
+                    sort_order=start_order + offset,
+                ))
+            imported += 1
+
+        plan.revision_number += 1
+        _staffing_create_revision(plan, f'Roster uploaded: {imported} staff entries imported')
+        db.session.commit()
+        log_audit('event_staffing', 'Imported staffing roster', f'{plan.name}: {imported} entries')
+        flash(f'Roster imported: {imported} staffing entries processed.', 'success')
+    except Exception as exc:
+        db.session.rollback()
+        logger.error(f'Staffing roster import failed: {exc}')
+        flash(f'Unable to import roster: {exc}', 'danger')
+
+    return redirect(url_for('staffing_plan_detail', plan_id=plan.id))
+
+
+@app.route('/staffing/<int:plan_id>/save', methods=['POST'])
+def staffing_save(plan_id):
+    if not _staffing_access('edit_event_staffing','assign_event_staffing'):
+        flash('Access denied.', 'danger')
+        return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+    plan = EventStaffPlan.query.get_or_404(plan_id)
+    if plan.status in ('completed','cancelled','published') and not _staffing_access('edit_event_staffing'):
+        flash('This plan cannot be edited.', 'danger')
+        return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+    plan.name = request.form.get('name', plan.name).strip() or plan.name
+    plan.event_type = request.form.get('event_type', plan.event_type).strip() or plan.event_type
+    event_date = request.form.get('event_date', '').strip()
+    if event_date:
+        try: plan.event_date = datetime.strptime(event_date, '%Y-%m-%d').date()
+        except ValueError: pass
+    plan.start_time = request.form.get('start_time', '').strip()
+    plan.end_time = request.form.get('end_time', '').strip()
+    plan.room_open_time = request.form.get('room_open_time', '').strip()
+    plan.room_close_time = request.form.get('room_close_time', '').strip()
+    plan.expected_attendance = _safe_int(request.form.get('expected_attendance'), plan.expected_attendance or 0)
+    plan.confirmed_attendance = _safe_int(request.form.get('confirmed_attendance'), 0) or None
+    plan.expected_revenue = _safe_float(request.form.get('expected_revenue'), plan.expected_revenue or 0)
+    plan.reservation_count = _safe_int(request.form.get('reservation_count'), plan.reservation_count or 0)
+    plan.expected_walk_ins = _safe_int(request.form.get('expected_walk_ins'), plan.expected_walk_ins or 0)
+    plan.food_service = request.form.get('food_service', '').strip()
+    plan.beverage_service = request.form.get('beverage_service', '').strip()
+    plan.special_requirements = request.form.get('special_requirements', '').strip()
+    plan.manager_notes = request.form.get('manager_notes', '').strip()
+    plan.labor_budget = _safe_float(request.form.get('labor_budget'), plan.labor_budget or 0) or None
+
+    if _staffing_access('edit_event_staffing','assign_event_staffing'):
+        for position in list(plan.positions):
+            db.session.delete(position)
+        db.session.flush()
+        count = _safe_int(request.form.get('position_count'), 0)
+        for index in range(count):
+            role_name = request.form.get(f'position_role_{index}', '').strip()
+            if not role_name:
+                continue
+            employee_id = _safe_int(request.form.get(f'position_employee_{index}'), 0) or None
+            role = StaffingRole.query.filter_by(display_name=role_name).first()
+            hourly_wage = _safe_float(request.form.get(f'position_wage_{index}'), 0)
+            if hourly_wage <= 0 and role:
+                hourly_wage = role.default_hourly_wage
+            employee = User.query.get(employee_id) if employee_id else None
+            employee_name = request.form.get(f'position_employee_name_{index}', '').strip()
+            if not employee_name and employee:
+                employee_name = f'{employee.first_name or ""} {employee.last_name or ""}'.strip()
+            db.session.add(EventStaffPosition(
+                plan_id=plan.id, role_id=role.id if role else None, employee_id=employee_id,
+                role_name=role_name,
+                employee_name=employee_name or None,
+                arrival_time=request.form.get(f'position_arrival_{index}', '').strip(),
+                departure_time=request.form.get(f'position_departure_{index}', '').strip(),
+                responsibilities=request.form.get(f'position_responsibilities_{index}', '').strip(),
+                hourly_wage=hourly_wage,
+                status=request.form.get(f'position_status_{index}', 'draft').strip(),
+                sort_order=index,
+            ))
+    plan.revision_number += 1
+    _staffing_create_revision(plan, 'Plan fields or assignments revised')
+    db.session.commit()
+    log_audit('event_staffing', 'Updated staffing plan', f'{plan.name} revision {plan.revision_number}')
+    flash('Staffing plan saved.', 'success')
+    return redirect(url_for('staffing_plan_detail', plan_id=plan.id))
+
+
+@app.route('/staffing/<int:plan_id>/recalculate', methods=['POST'])
+def staffing_recalculate(plan_id):
+    if not _staffing_access('edit_event_staffing'):
+        flash('Access denied.', 'danger')
+        return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+    plan = EventStaffPlan.query.get_or_404(plan_id)
+    result = _calculate_event_staffing(plan)
+    plan.recommendation_snapshot = json.dumps(result['recommendations'])
+    plan.applied_rules_snapshot = json.dumps(result['applied_rules'])
+    plan.manual_overrides = '{}'
+    for position in list(plan.positions):
+        db.session.delete(position)
+    db.session.flush()
+    for role_name, count in result['recommendations'].items():
+        role = StaffingRole.query.filter_by(display_name=role_name).first()
+        for index in range(max(0, count)):
+            db.session.add(EventStaffPosition(plan_id=plan.id, role_id=role.id if role else None,
+                role_name=role_name, hourly_wage=role.default_hourly_wage if role else 18,
+                arrival_time=plan.start_time, departure_time=plan.end_time,
+                status='draft', sort_order=index))
+    plan.revision_number += 1
+    _staffing_create_revision(plan, 'Recommendations recalculated')
+    db.session.commit()
+    log_audit('event_staffing', 'Recalculated staffing plan', plan.name)
+    flash('Staffing recommendations recalculated.', 'success')
+    return redirect(url_for('staffing_plan_detail', plan_id=plan.id))
+
+
+@app.route('/staffing/<int:plan_id>/status', methods=['POST'])
+def staffing_status(plan_id):
+    plan = EventStaffPlan.query.get_or_404(plan_id)
+    action = request.form.get('action', '').strip()
+    if action == 'pending_approval':
+        if not _staffing_access('edit_event_staffing'): return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+        plan.status = 'pending_approval'
+    elif action == 'approve':
+        if not _staffing_access('approve_event_staffing'): return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+        plan.status = 'approved'; plan.approved_by_id = session.get('user_id'); plan.approved_at = datetime.utcnow()
+    elif action == 'publish':
+        if not _staffing_access('publish_event_staffing'): return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+        plan.status = 'published'; plan.published_by_id = session.get('user_id'); plan.published_at = datetime.utcnow()
+    elif action == 'complete':
+        if not _staffing_access('complete_event_review'): return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+        plan.status = 'completed'
+    elif action == 'cancel':
+        if not _staffing_access('edit_event_staffing'): return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+        plan.status = 'cancelled'
+    plan.revision_number += 1
+    _staffing_create_revision(plan, f'Status changed to {plan.status}')
+    db.session.commit()
+    log_audit('event_staffing', f'{action.title()} staffing plan', plan.name)
+    flash(f'Plan status updated to {plan.status.replace("_", " ").title()}.', 'success')
+    return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+
+
+@app.route('/staffing/<int:plan_id>/review', methods=['POST'])
+def staffing_review(plan_id):
+    if not _staffing_access('complete_event_review'):
+        flash('Access denied.', 'danger')
+        return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+    plan = EventStaffPlan.query.get_or_404(plan_id)
+    plan.actual_attendance = _safe_int(request.form.get('actual_attendance'), 0) or None
+    plan.actual_revenue = _safe_float(request.form.get('actual_revenue'), 0) or None
+    plan.actual_labor_hours = _safe_float(request.form.get('actual_labor_hours'), 0) or None
+    plan.actual_labor_cost = _safe_float(request.form.get('actual_labor_cost'), 0) or None
+    plan.employee_calloffs = request.form.get('employee_calloffs', '').strip()
+    plan.staffing_adjustments = request.form.get('staffing_adjustments', '').strip()
+    plan.service_issues = request.form.get('service_issues', '').strip()
+    plan.manager_feedback = request.form.get('manager_feedback', '').strip()
+    plan.staffing_effectiveness = request.form.get('staffing_effectiveness', '').strip()
+    plan.status = 'completed'
+    plan.revision_number += 1
+    _staffing_create_revision(plan, 'Post-event review recorded')
+    db.session.commit()
+    log_audit('event_staffing', 'Completed post-event review', plan.name)
+    flash('Post-event review saved.', 'success')
+    return redirect(url_for('staffing_plan_detail', plan_id=plan_id))
+
+
+@app.route('/staffing/templates')
+def staffing_templates():
+    if not _staffing_access('manage_staffing_templates','view_event_staffing'):
+        flash('Access denied.', 'danger')
+        return redirect(url_for('home'))
+    templates = StaffingTemplate.query.order_by(StaffingTemplate.is_archived, StaffingTemplate.name).all()
+    event_types = StaffingEventType.query.filter_by(is_active=True).order_by(StaffingEventType.sort_order).all()
+    roles = StaffingRole.query.filter_by(is_active=True).order_by(StaffingRole.sort_order).all()
+    return render_template('staffing_templates.html', templates=templates, event_types=event_types, roles=roles,
+                           can_manage=_staffing_access('manage_staffing_templates'))
+
+
+@app.route('/staffing/templates/save', methods=['POST'])
+def staffing_template_save():
+    if not _staffing_access('manage_staffing_templates'): return redirect(url_for('staffing_templates'))
+    template_id = _safe_int(request.form.get('template_id'), 0)
+    template = StaffingTemplate.query.get(template_id) if template_id else StaffingTemplate()
+    if not template_id:
+        db.session.add(template)
+    template.name = request.form.get('name', '').strip()
+    if not template.name:
+        flash('Template name is required.', 'danger')
+        return redirect(url_for('staffing_templates'))
+    template.event_type_id = _safe_int(request.form.get('event_type_id'), 0) or None
+    template.default_attendance = _safe_int(request.form.get('default_attendance'), 0) or None
+    template.expected_revenue = _safe_float(request.form.get('expected_revenue'), 0) or None
+    template.labor_budget = _safe_float(request.form.get('labor_budget'), 0) or None
+    template.setup_responsibilities = request.form.get('setup_responsibilities', '').strip()
+    template.closing_responsibilities = request.form.get('closing_responsibilities', '').strip()
+    template.special_instructions = request.form.get('special_instructions', '').strip()
+    requirements = {}
+    for role in StaffingRole.query.filter_by(is_active=True).all():
+        count = _safe_int(request.form.get(f'template_role_{role.id}'), -1)
+        if count >= 0:
+            requirements[role.display_name] = count
+    template.requirements = json.dumps(requirements)
+    db.session.commit()
+    log_audit('event_staffing', 'Saved staffing template', template.name)
+    flash('Staffing template saved.', 'success')
+    return redirect(url_for('staffing_templates'))
+
+
+@app.route('/staffing/templates/<int:template_id>/duplicate', methods=['POST'])
+def staffing_template_duplicate(template_id):
+    if not _staffing_access('manage_staffing_templates'): return redirect(url_for('staffing_templates'))
+    source = StaffingTemplate.query.get_or_404(template_id)
+    duplicate = StaffingTemplate(name=f'{source.name} Copy', event_type_id=source.event_type_id,
+        default_attendance=source.default_attendance, expected_revenue=source.expected_revenue,
+        labor_budget=source.labor_budget, setup_responsibilities=source.setup_responsibilities,
+        closing_responsibilities=source.closing_responsibilities, special_instructions=source.special_instructions,
+        requirements=source.requirements)
+    db.session.add(duplicate); db.session.commit()
+    log_audit('event_staffing', 'Duplicated staffing template', source.name)
+    flash('Template duplicated.', 'success')
+    return redirect(url_for('staffing_templates'))
+
+
+@app.route('/staffing/templates/<int:template_id>/archive', methods=['POST'])
+def staffing_template_archive(template_id):
+    if not _staffing_access('manage_staffing_templates'): return redirect(url_for('staffing_templates'))
+    template = StaffingTemplate.query.get_or_404(template_id)
+    template.is_archived = not template.is_archived
+    db.session.commit(); log_audit('event_staffing', 'Archived or restored staffing template', template.name)
+    flash('Template status updated.', 'success')
+    return redirect(url_for('staffing_templates'))
+
+
+@app.route('/staffing/settings')
+def staffing_settings():
+    if not _staffing_access('manage_staffing_settings'):
+        flash('Access denied.', 'danger')
+        return redirect(url_for('home'))
+    roles = StaffingRole.query.order_by(StaffingRole.sort_order, StaffingRole.id).all()
+    event_types = StaffingEventType.query.order_by(StaffingEventType.sort_order, StaffingEventType.id).all()
+    rules = StaffingRule.query.order_by(StaffingRule.priority, StaffingRule.id).all()
+    labor_settings = {
+        'target_labor_percent': get_setting('staffing_target_labor_percent','25'),
+        'maximum_labor_percent': get_setting('staffing_maximum_labor_percent','35'),
+        'overtime_threshold': get_setting('staffing_overtime_threshold_hours','40'),
+        'overtime_multiplier': get_setting('staffing_overtime_multiplier','1.5'),
+        'payroll_burden': get_setting('staffing_payroll_burden_percent','0'),
+        'default_hourly_wage': get_setting('staffing_default_hourly_wage','18'),
+    }
+    return render_template('staffing_settings.html', roles=roles, event_types=event_types, rules=rules,
+                           labor_settings=labor_settings)
+
+
+@app.route('/staffing/settings/save-role', methods=['POST'])
+def staffing_save_role():
+    if not _staffing_access('manage_staffing_settings'): return redirect(url_for('staffing_settings'))
+    role_id = _safe_int(request.form.get('role_id'), 0)
+    role = StaffingRole.query.get(role_id) if role_id else StaffingRole()
+    if not role_id:
+        db.session.add(role)
+    role.display_name = request.form.get('display_name', '').strip()
+    role.name = request.form.get('name', role.display_name.lower().replace(' ', '_')).strip().lower().replace(' ', '_')
+    role.description = request.form.get('description', '').strip()
+    role.default_hourly_wage = _safe_float(request.form.get('default_hourly_wage'), 0)
+    role.is_required = request.form.get('is_required') == '1'
+    role.is_active = request.form.get('is_active') != '0'
+    role.sort_order = _safe_int(request.form.get('sort_order'), 0)
+    if not role.display_name:
+        flash('Role name is required.', 'danger')
+        return redirect(url_for('staffing_settings'))
+    db.session.commit(); log_audit('event_staffing', 'Updated staffing role', role.display_name)
+    flash('Staffing role saved.', 'success')
+    return redirect(url_for('staffing_settings'))
+
+
+@app.route('/staffing/settings/save-rule', methods=['POST'])
+def staffing_save_rule():
+    if not _staffing_access('manage_staffing_settings'): return redirect(url_for('staffing_settings'))
+    rule_id = _safe_int(request.form.get('rule_id'), 0)
+    rule = StaffingRule.query.get(rule_id) if rule_id else StaffingRule()
+    if not rule_id:
+        db.session.add(rule)
+    rule.name = request.form.get('name', '').strip()
+    rule.event_type_id = _safe_int(request.form.get('event_type_id'), 0) or None
+    rule.role_id = _safe_int(request.form.get('role_id'), 0) or None
+    rule.calculation_method = request.form.get('calculation_method', 'fixed')
+    rule.fixed_count = _safe_int(request.form.get('fixed_count'), 0)
+    rule.guests_per_employee = _safe_int(request.form.get('guests_per_employee'), 0) or None
+    rule.min_required = _safe_int(request.form.get('min_required'), 0)
+    rule.max_recommended = _safe_int(request.form.get('max_recommended'), 0) or None
+    rule.attendance_ranges = request.form.get('attendance_ranges', '[]').strip() or '[]'
+    rule.conditions = request.form.get('conditions', '{}').strip() or '{}'
+    rule.actions = request.form.get('actions', '{}').strip() or '{}'
+    rule.arrival_offset_minutes = _safe_int(request.form.get('arrival_offset_minutes'), 60)
+    rule.departure_offset_minutes = _safe_int(request.form.get('departure_offset_minutes'), 30)
+    rule.setup_minutes = _safe_int(request.form.get('setup_minutes'), 0)
+    rule.cleanup_minutes = _safe_int(request.form.get('cleanup_minutes'), 0)
+    rule.min_shift_minutes = _safe_int(request.form.get('min_shift_minutes'), 240)
+    rule.max_shift_minutes = _safe_int(request.form.get('max_shift_minutes'), 720)
+    rule.hourly_wage = _safe_float(request.form.get('hourly_wage'), 0) or None
+    rule.is_required = request.form.get('is_required') == '1'
+    rule.included_in_labor_cost = request.form.get('included_in_labor_cost') == '1'
+    rule.priority = _safe_int(request.form.get('priority'), 0)
+    rule.is_active = request.form.get('is_active') != '0'
+    rule.draft = request.form.get('draft') == '1'
+    for field, raw in [('attendance_ranges', rule.attendance_ranges), ('conditions', rule.conditions), ('actions', rule.actions)]:
+        try: json.loads(raw)
+        except json.JSONDecodeError:
+            flash(f'Invalid JSON in {field}.', 'danger')
+            return redirect(url_for('staffing_settings'))
+    if not rule.name:
+        flash('Rule name is required.', 'danger')
+        return redirect(url_for('staffing_settings'))
+    db.session.commit(); log_audit('event_staffing', 'Saved staffing rule', rule.name)
+    flash('Staffing rule saved.', 'success')
+    return redirect(url_for('staffing_settings'))
+
+
+@app.route('/staffing/settings/save-labor', methods=['POST'])
+def staffing_save_labor():
+    if not _staffing_access('manage_staffing_settings'): return redirect(url_for('staffing_settings'))
+    keys = {
+        'staffing_target_labor_percent': request.form.get('target_labor_percent','25'),
+        'staffing_maximum_labor_percent': request.form.get('maximum_labor_percent','35'),
+        'staffing_overtime_threshold_hours': request.form.get('overtime_threshold','40'),
+        'staffing_overtime_multiplier': request.form.get('overtime_multiplier','1.5'),
+        'staffing_payroll_burden_percent': request.form.get('payroll_burden','0'),
+        'staffing_default_hourly_wage': request.form.get('default_hourly_wage','18'),
+    }
+    for key, value in keys.items(): set_setting(key, value)
+    db.session.commit(); log_audit('event_staffing', 'Updated staffing labor settings', 'Labor forecasting values changed')
+    flash('Labor settings saved.', 'success')
+    return redirect(url_for('staffing_settings'))
+
+
+@app.route('/staffing/settings/simulator', methods=['POST'])
+def staffing_simulator():
+    if not _staffing_access('manage_staffing_settings'): return redirect(url_for('staffing_settings'))
+    plan = EventStaffPlan(
+        name=request.form.get('name','Simulator'), event_type=request.form.get('event_type','Custom Event'),
+        event_date=datetime.strptime(request.form.get('event_date', date.today().isoformat()), '%Y-%m-%d').date(),
+        start_time=request.form.get('start_time',''), end_time=request.form.get('end_time',''),
+        expected_attendance=_safe_int(request.form.get('expected_attendance'), 0),
+        confirmed_attendance=_safe_int(request.form.get('confirmed_attendance'), 0) or None,
+        expected_revenue=_safe_float(request.form.get('expected_revenue'), 0),
+        reservation_count=_safe_int(request.form.get('reservation_count'), 0),
+        expected_walk_ins=_safe_int(request.form.get('expected_walk_ins'), 0),
+        food_service=request.form.get('food_service',''), beverage_service=request.form.get('beverage_service',''),
+        labor_budget=_safe_float(request.form.get('labor_budget'), 0) or None,
+    )
+    return jsonify(_calculate_event_staffing(plan))
+
+
+@app.route('/staffing/analytics')
+def staffing_analytics():
+    if not _staffing_access('view_staffing_analytics','view_event_staffing'):
+        flash('Access denied.', 'danger')
+        return redirect(url_for('home'))
+    plans = EventStaffPlan.query.filter(EventStaffPlan.status.in_(['completed','published','approved'])).all()
+    completed = [p for p in plans if p.status == 'completed']
+    by_type = {}
+    for plan in plans:
+        totals = _staffing_labor_totals(plan)
+        bucket = by_type.setdefault(plan.event_type, {'count':0,'attendance':0,'revenue':0,'labor_cost':0,'labor_percent':[]})
+        bucket['count'] += 1
+        bucket['attendance'] += plan.actual_attendance or plan.confirmed_attendance or plan.expected_attendance or 0
+        bucket['revenue'] += plan.actual_revenue or plan.expected_revenue or 0
+        bucket['labor_cost'] += plan.actual_labor_cost or totals['labor_cost']
+        bucket['labor_percent'].append(totals['labor_percent'])
+    return render_template('staffing_analytics.html', plans=plans, completed=completed, by_type=by_type)
+
+
+@app.route('/staffing/<int:plan_id>/csv')
+def staffing_csv(plan_id):
+    if not _staffing_access('view_event_staffing'): return redirect(url_for('staffing_dashboard'))
+    plan = EventStaffPlan.query.get_or_404(plan_id)
+    totals = _staffing_labor_totals(plan)
+    from csv import writer
+    output = io.StringIO(); csv_writer = writer(output)
+    csv_writer.writerow(['Event','Date','Type','Status','Event Start','Event End','Role','Employee','Arrival','Departure','Responsibilities','Wage','Paid Hours','Cost'])
+    for position in sorted(plan.positions, key=lambda p: p.sort_order):
+        start = _parse_time_minutes(position.arrival_time); end = _parse_time_minutes(position.departure_time)
+        hours = 0
+        if start is not None and end is not None:
+            if end < start: end += 24*60
+            hours = round((end-start)/60, 2)
+        cost = round(hours * (position.hourly_wage or 0), 2)
+        csv_writer.writerow([plan.name, plan.event_date, plan.event_type, plan.status, plan.start_time, plan.end_time,
+            position.role_name, position.employee_name or '', position.arrival_time, position.departure_time,
+            position.responsibilities or '', position.hourly_wage or 0, hours, cost])
+    response = make_response(output.getvalue())
+    response.headers['Content-Type'] = 'text/csv; charset=utf-8'
+    response.headers['Content-Disposition'] = f'attachment; filename="staffing-plan-{plan.id}.csv"'
+    log_audit('event_staffing', 'Exported staffing CSV', plan.name)
+    return response
+
+
+@app.route('/staffing/<int:plan_id>/pdf')
+def staffing_pdf(plan_id):
+    if not _staffing_access('view_event_staffing'): return redirect(url_for('staffing_dashboard'))
+    plan = EventStaffPlan.query.get_or_404(plan_id)
+    totals = _staffing_labor_totals(plan)
+    employee_view = request.args.get('view') == 'employee'
+    html = render_template('staffing_pdf.html', plan=plan, totals=totals,
+                           employee_view=employee_view,
+                           generated=datetime.utcnow())
+    buf = BytesIO(); pisa.CreatePDF(html.encode('utf-8'), dest=buf, encoding='utf-8'); buf.seek(0)
+    log_audit('event_staffing', 'Exported staffing PDF', f'{plan.name} — {"employee" if employee_view else "management"}')
+    safe_name = re.sub(r'[^\w]', '_', plan.name)
+    return send_file(buf, mimetype='application/pdf', as_attachment=True,
+                     download_name=f'{safe_name}-staffing.pdf')
+
+
+# =====================================================
 # SHIFT PLANNER
 # =====================================================
 
@@ -5485,6 +6550,21 @@ def _parse_roster_pdf(pdf_bytes):
                     employees[current_pos].append({'name': name, 'location': location, 'shift': shift})
 
     return employees
+
+
+def _split_roster_shift(shift_str):
+    """Split a roster shift range into arrival and departure strings."""
+    shift = (shift_str or '').strip()
+    match = re.split(r'\s*(?:-|–|—)\s*', shift, maxsplit=1)
+    if len(match) == 2:
+        return match[0].strip(), match[1].strip()
+    return '', ''
+
+
+def _staffing_employee_name(employee):
+    if not employee:
+        return ''
+    return f'{employee.first_name or ""} {employee.last_name or ""}'.strip()
 
 
 def _shift_end_hour(shift_str):
@@ -8545,7 +9625,8 @@ def _brief_shift_sort_key(staff):
 
 def _brief_staff_sort_key(staff):
     role = (staff.role or '').strip().casefold()
-    return (not bool(role), role, *_brief_shift_sort_key(staff))
+    invalid, start, end = _brief_shift_sort_key(staff)
+    return (invalid, start, not bool(role), role, end)
 
 
 @app.route('/brief/')

@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container-fluid px-4 mt-4">
+  <div class="page-header d-flex justify-content-between align-items-end flex-wrap gap-2 mb-4">
+    <div><h2 class="mb-1"><i class="fas fa-users-cog me-2" style="color:var(--accent);"></i>Event Staffing</h2><p class="text-muted mb-0">Plan staff, forecast labor, and approve event coverage.</p></div>
+    {% if can_manage %}<button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#createStaffingModal"><i class="fas fa-plus me-1"></i>Create Staffing Plan</button>{% endif %}
+  </div>
+
+  <form class="card mb-4" method="GET">
+    <div class="card-body"><div class="row g-2 align-items-end">
+      <div class="col-md-3"><label class="form-label small">Event Type</label><select name="event_type" class="form-select"><option value="">All types</option>{% for t in event_types %}<option value="{{ t.name }}" {% if request.args.get('event_type') == t.name %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></div>
+      <div class="col-md-3"><label class="form-label small">Status</label><select name="status" class="form-select"><option value="">All statuses</option>{% for s in statuses %}<option value="{{ s }}" {% if request.args.get('status') == s %}selected{% endif %}>{{ s.replace('_',' ').title() }}</option>{% endfor %}</select></div>
+      <div class="col-md-2"><label class="form-label small">From</label><input type="date" name="date_from" class="form-control" value="{{ request.args.get('date_from','') }}"></div>
+      <div class="col-md-2"><label class="form-label small">To</label><input type="date" name="date_to" class="form-control" value="{{ request.args.get('date_to','') }}"></div>
+      <div class="col-md-2"><button class="btn btn-primary w-100" type="submit">Filter</button></div>
+    </div></div>
+  </form>
+
+  <div class="card"><div class="card-header fw-semibold"><i class="fas fa-calendar-alt me-2"></i>Staffing Plans</div>
+    <div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Event</th><th>Date</th><th>Type</th><th>Status</th><th>Attendance</th><th>Positions</th><th>Actions</th></tr></thead><tbody>
+      {% for plan in plans %}<tr><td class="fw-semibold">{{ plan.name }}</td><td>{{ plan.event_date.strftime('%b %d, %Y') }}</td><td>{{ plan.event_type }}</td><td><span class="badge bg-secondary">{{ plan.status.replace('_',' ').title() }}</span></td><td>{{ plan.confirmed_attendance or plan.expected_attendance or '—' }}</td><td>{{ plan.positions | length }}</td><td><a class="btn btn-outline-primary btn-sm" href="{{ url_for('staffing_plan_detail', plan_id=plan.id) }}">Open</a></td></tr>{% else %}<tr><td colspan="7" class="text-center text-muted p-4">No staffing plans match these filters.</td></tr>{% endfor %}
+    </tbody></table></div>
+  </div>
+</div>
+
+{% if can_manage %}
+<div class="modal fade" id="createStaffingModal" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content"><form method="POST" action="{{ url_for('staffing_create') }}"><div class="modal-header"><h5 class="modal-title">Create Staffing Plan</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body">
+  <div class="row g-3"><div class="col-md-6"><label class="form-label">Event Name</label><input name="name" class="form-control" required></div><div class="col-md-3"><label class="form-label">Event Date</label><input name="event_date" type="date" class="form-control" required></div><div class="col-md-3"><label class="form-label">Event Type</label><select name="event_type" class="form-select">{% for t in event_types %}<option>{{ t.name }}</option>{% endfor %}</select></div>
+  <div class="col-md-3"><label class="form-label">Start</label><input name="start_time" class="form-control" placeholder="6:00 PM"></div><div class="col-md-3"><label class="form-label">End</label><input name="end_time" class="form-control" placeholder="11:00 PM"></div><div class="col-md-3"><label class="form-label">Room Opens</label><input name="room_open_time" class="form-control"></div><div class="col-md-3"><label class="form-label">Room Closes</label><input name="room_close_time" class="form-control"></div>
+  <div class="col-md-3"><label class="form-label">Expected Attendance</label><input name="expected_attendance" type="number" min="0" class="form-control" value="0"></div><div class="col-md-3"><label class="form-label">Confirmed Attendance</label><input name="confirmed_attendance" type="number" min="0" class="form-control"></div><div class="col-md-3"><label class="form-label">Expected Revenue</label><input name="expected_revenue" type="number" min="0" step="0.01" class="form-control" value="0"></div><div class="col-md-3"><label class="form-label">Labor Budget</label><input name="labor_budget" type="number" min="0" step="0.01" class="form-control"></div>
+  <div class="col-md-4"><label class="form-label">Food Service</label><input name="food_service" class="form-control" placeholder="None, Buffet, Plated"></div><div class="col-md-4"><label class="form-label">Beverage Service</label><input name="beverage_service" class="form-control" placeholder="Cash bar, Open bar"></div><div class="col-md-4"><label class="form-label">Reservations</label><input name="reservation_count" type="number" min="0" class="form-control" value="0"></div>
+  <div class="col-md-12"><label class="form-label">Special Requirements</label><textarea name="special_requirements" class="form-control" rows="2"></textarea></div><div class="col-md-12"><label class="form-label">Manager Notes</label><textarea name="manager_notes" class="form-control" rows="2"></textarea></div>
+  </div></div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-success" type="submit"><i class="fas fa-save me-1"></i>Create Plan</button></div></form></div></div></div>
+{% endif %}
+{% endblock %}
