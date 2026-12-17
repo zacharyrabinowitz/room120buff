@@ -723,6 +723,21 @@ class StaffingEventType(db.Model):
     sort_order = db.Column(db.Integer, default=0)
 
 
+class StaffingRosterEntry(db.Model):
+    __tablename__ = 'staffing_roster_entry'
+    id = db.Column(db.Integer, primary_key=True)
+    employee_name = db.Column(db.String(200), nullable=False)
+    normalized_name = db.Column(db.String(200), nullable=False, unique=True)
+    role_name = db.Column(db.String(100), nullable=False)
+    hourly_wage = db.Column(db.Float, nullable=False, default=0.0)
+    employee_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    is_active = db.Column(db.Boolean, default=True)
+    source_filename = db.Column(db.String(255))
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    employee = db.relationship('User', foreign_keys=[employee_id])
+
+
 class StaffingRule(db.Model):
     __tablename__ = 'staffing_rule'
     id = db.Column(db.Integer, primary_key=True)
@@ -5984,10 +5999,15 @@ def staffing_create():
     plan.applied_rules_snapshot = json.dumps(result['applied_rules'])
     for role_name, count in result['recommendations'].items():
         role = StaffingRole.query.filter_by(display_name=role_name).first()
+        role_roster = StaffingRosterEntry.query.filter_by(role_name=role_name, is_active=True).order_by(StaffingRosterEntry.employee_name).all()
         for index in range(max(0, count)):
+            roster_entry = role_roster[index] if index < len(role_roster) else None
             db.session.add(EventStaffPosition(
                 plan_id=plan.id, role_id=role.id if role else None, role_name=role_name,
-                hourly_wage=role.default_hourly_wage if role else _safe_float(_staffing_setting('staffing_default_hourly_wage', 18), 18),
+                employee_id=roster_entry.employee_id if roster_entry else None,
+                employee_name=roster_entry.employee_name if roster_entry else None,
+                hourly_wage=(roster_entry.hourly_wage if roster_entry
+                             else role.default_hourly_wage if role else _safe_float(_staffing_setting('staffing_default_hourly_wage', 18), 18)),
                 arrival_time=plan.start_time, departure_time=plan.end_time,
                 status='draft', sort_order=index,
             ))
@@ -6201,9 +6221,14 @@ def staffing_recalculate(plan_id):
     db.session.flush()
     for role_name, count in result['recommendations'].items():
         role = StaffingRole.query.filter_by(display_name=role_name).first()
+        role_roster = StaffingRosterEntry.query.filter_by(role_name=role_name, is_active=True).order_by(StaffingRosterEntry.employee_name).all()
         for index in range(max(0, count)):
             db.session.add(EventStaffPosition(plan_id=plan.id, role_id=role.id if role else None,
-                role_name=role_name, hourly_wage=role.default_hourly_wage if role else 18,
+                role_name=role_name,
+                employee_id=role_roster[index].employee_id if index < len(role_roster) else None,
+                employee_name=role_roster[index].employee_name if index < len(role_roster) else None,
+                hourly_wage=(role_roster[index].hourly_wage if index < len(role_roster)
+                             else role.default_hourly_wage if role else 18),
                 arrival_time=plan.start_time, departure_time=plan.end_time,
                 status='draft', sort_order=index))
     plan.revision_number += 1
@@ -6349,8 +6374,11 @@ def staffing_settings():
         'payroll_burden': get_setting('staffing_payroll_burden_percent','0'),
         'default_hourly_wage': get_setting('staffing_default_hourly_wage','18'),
     }
+    roster_entries = StaffingRosterEntry.query.order_by(StaffingRosterEntry.employee_name).all()
     return render_template('staffing_settings.html', roles=roles, event_types=event_types, rules=rules,
-                           labor_settings=labor_settings)
+                           labor_settings=labor_settings, roster_entries=roster_entries,
+                           staffing_roster_filename=get_setting('staffing_roster_source_filename',''),
+                           staffing_roster_imported_at=get_setting('staffing_roster_imported_at',''))
 
 
 @app.route('/staffing/settings/save-role', methods=['POST'])
@@ -6439,6 +6467,164 @@ def staffing_save_rule():
     db.session.commit(); log_audit('event_staffing', 'Saved staffing rule', rule.name)
     flash('Staffing rule saved.', 'success')
     return redirect(url_for('staffing_settings'))
+
+
+def _parse_staffing_role_wage_csv(csv_bytes):
+    """Parse the exported employee role/wage CSV into one active row per person."""
+    text = csv_bytes.decode('utf-8-sig')
+    reader = csv.DictReader(io.StringIO(text))
+    headers = {str(header).lower().strip(): header for header in (reader.fieldnames or [])}
+
+    def find(row, *names):
+        for name in names:
+            key = headers.get(name.lower())
+            if key:
+                value = row.get(key)
+                if value is not None:
+                    return str(value).strip()
+        return ''
+
+    people = {}
+    today = date.today()
+    for row in reader:
+        first_name = find(row, 'first name', 'firstname', 'first')
+        last_name = find(row, 'last name', 'lastname', 'last')
+        full_name = find(row, 'employee name', 'employee', 'name', 'staff')
+        if not full_name:
+            full_name = ' '.join(part for part in (first_name, last_name) if part).strip()
+        role_name = find(row, 'level 3 - job', 'role', 'position', 'job', 'title', 'employee role')
+        earning_rate = _safe_float(find(row, 'earning rate', 'hourly wage', 'hourly_wage', 'rate', 'pay rate'), 0)
+        earning_amount = _safe_float(find(row, 'earning amount', 'wage', 'pay'), 0)
+        end_date_text = find(row, 'end date', 'end_date', 'effective end')
+
+        active = True
+        if end_date_text:
+            try:
+                end_date = datetime.strptime(end_date_text.strip(), '%m/%d/%Y').date()
+                active = end_date >= today
+            except ValueError:
+                active = True
+
+        if not full_name or not role_name:
+            continue
+
+        normalized = re.sub(r'[^a-z0-9]+', '', full_name.casefold())
+        key = normalized
+        if key not in people:
+            people[key] = {'name': full_name, 'role': role_name, 'wages': [], 'has_active_row': False}
+
+        if active:
+            people[key]['has_active_row'] = True
+            people[key]['role'] = role_name
+            if earning_rate > 0:
+                people[key]['wages'].append(earning_rate)
+            elif earning_amount > 0 and 'staff hourly' in (find(row, 'position') or '').casefold():
+                people[key]['wages'].append(earning_amount)
+
+    parsed = []
+    for item in people.values():
+        if not item['has_active_row']:
+            continue
+        wages = item['wages']
+        parsed.append({
+            'name': item['name'],
+            'role': item['role'],
+            'wage': min(wages) if wages else 0.0,
+        })
+    return parsed
+
+
+@app.route('/staffing/settings/import-roster', methods=['POST'])
+def staffing_import_roster():
+    if not _staffing_access('manage_staffing_settings'):
+        flash('Access denied.', 'danger')
+        return redirect(url_for('staffing_settings'))
+
+    file = request.files.get('roster_csv')
+    if not file:
+        flash('Choose a roster CSV file to upload.', 'danger')
+        return redirect(url_for('staffing_settings'))
+    if not (file.filename or '').lower().endswith('.csv'):
+        flash('Roster must be a CSV file.', 'danger')
+        return redirect(url_for('staffing_settings'))
+
+    try:
+        parsed = _parse_staffing_role_wage_csv(file.read())
+
+        if not parsed:
+            flash('No employee rows were found. Include Employee Name, Role/Position, and Wage columns.', 'danger')
+            return redirect(url_for('staffing_settings'))
+
+        StaffingRosterEntry.query.delete(synchronize_session=False)
+        db.session.flush()
+
+        staff_users = User.query.filter(User.active == True, User.role.in_(['admin','staff'])).all()
+        user_by_name = {}
+        for user in staff_users:
+            full_name = f'{user.first_name or ""} {user.last_name or ""}'.strip()
+            user_by_name[re.sub(r'[^a-z0-9]+', '', full_name.casefold())] = user
+
+        role_by_name = {role.display_name.casefold(): role for role in StaffingRole.query.filter_by(is_active=True).all()}
+        imported = 0
+        for item in parsed:
+            normalized = re.sub(r'[^a-z0-9]+', '', item['name'].casefold())
+            employee = user_by_name.get(normalized)
+
+            role = role_by_name.get(item['role'].casefold())
+            if not role:
+                role_name = item['role'].strip()
+                role = StaffingRole(
+                    name=role_name.lower().replace(' ', '_'),
+                    display_name=role_name,
+                    default_hourly_wage=item['wage'],
+                    is_active=True,
+                    is_required=False,
+                    sort_order=StaffingRole.query.count(),
+                )
+                db.session.add(role)
+                db.session.flush()
+                role_by_name[item['role'].casefold()] = role
+            elif item['wage'] >= 0:
+                role.default_hourly_wage = item['wage']
+
+            db.session.add(StaffingRosterEntry(
+                employee_name=item['name'], normalized_name=normalized,
+                role_name=item['role'], hourly_wage=item['wage'],
+                employee_id=employee.id if employee else None,
+                source_filename=file.filename or 'roster.csv', is_active=True,
+            ))
+            imported += 1
+
+        db.session.commit()
+        set_setting('staffing_roster_source_filename', file.filename or 'roster.csv')
+        set_setting('staffing_roster_imported_at', datetime.utcnow().isoformat())
+        db.session.commit()
+        log_audit('event_staffing', 'Imported persistent staffing roster', f'{imported} employees · {file.filename}')
+        flash(f'Roster saved: {imported} employee records are now the active staffing source.', 'success')
+    except Exception as exc:
+        db.session.rollback()
+        logger.error(f'Staffing roster import failed: {exc}')
+        flash(f'Unable to import roster: {exc}', 'danger')
+
+    return redirect(url_for('staffing_settings'))
+
+
+@app.route('/staffing/settings/export-roster')
+def staffing_export_roster():
+    if not _staffing_access('manage_staffing_settings'):
+        flash('Access denied.', 'danger')
+        return redirect(url_for('staffing_settings'))
+    entries = StaffingRosterEntry.query.order_by(StaffingRosterEntry.employee_name).all()
+    output = io.StringIO()
+    csv_writer = csv.writer(output)
+    csv_writer.writerow(['Employee Name','Role','Hourly Wage'])
+    for entry in entries:
+        csv_writer.writerow([entry.employee_name, entry.role_name, entry.hourly_wage])
+    response = make_response(output.getvalue())
+    response.headers['Content-Type'] = 'text/csv; charset=utf-8'
+    response.headers['-Content-Disposition'] = 'attachment; filename="active-staffing-roster.csv"'
+    response.headers['Content-Disposition'] = 'attachment; filename="active-staffing-roster.csv"'
+    return response
 
 
 @app.route('/staffing/settings/save-labor', methods=['POST'])
